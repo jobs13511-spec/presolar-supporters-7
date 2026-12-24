@@ -599,13 +599,38 @@
 
   function renderDropoutManagement() {
     const ds = state.adminDropouts || { applied: 0, kakaoJoined: 0, activeNow: 0, droppedOut: 0, byStage: [], reasons: [] };
+    const joinRate = ds.applied > 0 ? ((ds.kakaoJoined / ds.applied) * 100).toFixed(1) : "0.0";
+    const activeRate = ds.applied > 0 ? ((ds.activeNow / ds.applied) * 100).toFixed(1) : "0.0";
+    const dropRate = ds.kakaoJoined > 0 ? ((ds.droppedOut / ds.kakaoJoined) * 100).toFixed(1) : "0.0";
+
     el("dropoutKpiGrid").innerHTML = `
       <div class="kpi-card"><span>지원 인원</span><strong>${ds.applied}명</strong></div>
-      <div class="kpi-card"><span>카톡 입장</span><strong>${ds.kakaoJoined}명</strong></div>
-      <div class="kpi-card"><span>현재 진행 인원</span><strong>${ds.activeNow}명</strong></div>
-      <div class="kpi-card"><span>이탈 인원 (카톡 입장 기준)</span><strong style="color:var(--danger)">${ds.droppedOut}명</strong></div>
+      <div class="kpi-card kpi-brown"><span>카톡 입장</span><strong>${ds.kakaoJoined}명 <small>${joinRate}%</small></strong></div>
+      <div class="kpi-card kpi-accent"><span>현재 진행 인원</span><strong>${ds.activeNow}명 <small>${activeRate}%</small></strong></div>
+      <div class="kpi-card kpi-danger"><span>이탈 인원 (카톡 입장 기준)</span><strong style="color:var(--danger)">${ds.droppedOut}명 <small>${dropRate}%</small></strong></div>
     `;
 
+    // Funnel visualization bar
+    const unjoined = Math.max(0, ds.applied - ds.kakaoJoined);
+    const activePct = ds.applied > 0 ? (ds.activeNow / ds.applied) * 100 : 0;
+    const droppedPct = ds.applied > 0 ? (ds.droppedOut / ds.applied) * 100 : 0;
+    const unjoinedPct = ds.applied > 0 ? (unjoined / ds.applied) * 100 : 0;
+    if (el("dropoutFunnel")) {
+      el("dropoutFunnel").innerHTML = `
+        <div class="funnel-bar" role="img" aria-label="진행 ${ds.activeNow}명, 이탈 ${ds.droppedOut}명, 미입장 ${unjoined}명">
+          <div class="funnel-seg active-seg" style="width:${activePct.toFixed(1)}%"></div>
+          <div class="funnel-seg dropped-seg" style="width:${droppedPct.toFixed(1)}%"></div>
+          <div class="funnel-seg unjoined-seg" style="width:${unjoinedPct.toFixed(1)}%"></div>
+        </div>
+        <div class="funnel-legend">
+          <span class="funnel-legend-item"><i class="funnel-dot" style="background:var(--brand-brown)"></i>현재 진행 <strong>${ds.activeNow}명</strong> (<span class="funnel-pct">${activePct.toFixed(1)}%</span>)</span>
+          <span class="funnel-legend-item"><i class="funnel-dot" style="background:var(--danger)"></i>이탈 <strong>${ds.droppedOut}명</strong> (<span class="funnel-pct">${dropRate}%</span> / 입장 기준)</span>
+          <span class="funnel-legend-item"><i class="funnel-dot" style="background:#D4CCC0"></i>카톡 미입장 <strong>${unjoined}명</strong> (<span class="funnel-pct">${unjoinedPct.toFixed(1)}%</span>)</span>
+        </div>
+      `;
+    }
+
+    const totalSup = Math.max(1, state.adminSupporters.length || 81);
     const missionCounts = Array(11).fill(0);
     for (const m of state.adminMissions) {
       if (m.reelsUrl && m.missionNumber >= 1 && m.missionNumber <= 10) {
@@ -615,10 +640,14 @@
     const compStrip = el("dropoutMissionCompletions");
     compStrip.innerHTML = Array.from({ length: 10 }, (_, idx) => {
       const n = idx + 1;
+      const cnt = missionCounts[n];
+      const pct = Math.round((cnt / totalSup) * 100);
       return `
-        <button type="button" class="m-total-box clickable" data-jump-mission="${n}" title="미션 ${n} 전체 진행 현황 보기">
-          <span>미션 ${n} 완료</span>
-          <strong>${missionCounts[n]}명</strong>
+        <button type="button" class="m-total-box clickable ${cnt === 0 ? "is-empty" : ""}" data-jump-mission="${n}" title="미션 ${n} 전체 진행 현황 보기">
+          <span>미션 ${n}</span>
+          <strong>${cnt}명</strong>
+          <div class="m-spark-track"><div class="m-spark-fill" style="width:${pct}%"></div></div>
+          <div class="m-total-sub">${pct}% 완료</div>
         </button>
       `;
     }).join("");
@@ -633,22 +662,39 @@
         renderPublicBoard();
       });
     });
-    const maxVal = Math.max(1, ...ds.byStage.map((d) => d.count));
+
+    const maxVal = Math.max(4, ...ds.byStage.map((d) => d.count));
+    if (el("dropoutGridlines")) {
+      const steps = 4;
+      el("dropoutGridlines").innerHTML = Array.from({ length: steps + 1 }, (_, i) => {
+        const val = Math.round((maxVal * (steps - i)) / steps);
+        return `<div class="dropout-gridline"><span>${val}</span></div>`;
+      }).join("");
+    }
     el("dropoutChart").innerHTML = ds.byStage.map((d) => {
-      const pct = Math.round((d.count / maxVal) * 100);
+      const pct = d.count > 0 ? Math.max(6, Math.round((d.count / maxVal) * 100)) : 0;
+      const barHtml = d.count > 0
+        ? `<div class="dropout-bar-fill" style="height:${pct}%"></div>`
+        : `<div class="dropout-bar-zero"></div>`;
       return `
         <div class="dropout-bar-col">
-          <span class="dropout-bar-val">${d.count}명</span>
           <div class="dropout-bar-track">
-            <div class="dropout-bar-fill" style="height:${pct}%"></div>
+            <span class="dropout-bar-val ${d.count === 0 ? "is-zero" : ""}">${d.count}명</span>
+            ${barHtml}
           </div>
           <span class="dropout-bar-lbl">${d.label}</span>
         </div>
       `;
     }).join("");
-    el("dropoutReasonsList").innerHTML = ds.reasons.map((r) => `
-      <div class="reason-card">
-        <h4><span>[${escapeHtml(r.stage)}] ${escapeHtml(r.title)}</span><span>${escapeHtml(r.count)}</span></h4>
+
+    const reasonCls = ["reason-accent", "reason-accent", "reason-danger"];
+    el("dropoutReasonsList").innerHTML = ds.reasons.map((r, idx) => `
+      <div class="reason-card ${reasonCls[idx] || ""}">
+        <div class="reason-card-top">
+          <span class="reason-stage">${escapeHtml(r.stage)}</span>
+          <span class="reason-count">${escapeHtml(r.count)}</span>
+        </div>
+        <h4>${escapeHtml(r.title)}</h4>
         <p>${escapeHtml(r.desc)}</p>
       </div>
     `).join("");
@@ -676,15 +722,25 @@
     }
 
     el("adminKpiGrid").innerHTML = `
-      <div class="kpi-card"><span>전체 서포터즈</span><strong>${supporters.length}명</strong></div>
+      <div class="kpi-card kpi-brown"><span>전체 서포터즈</span><strong>${supporters.length}명</strong></div>
       <div class="kpi-card"><span>총 미션 제출 건수</span><strong>${formatNumber(totalSubmissions)}건</strong></div>
-      <div class="kpi-card"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
+      <div class="kpi-card kpi-accent"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
       <div class="kpi-card"><span>검수 완료 건수</span><strong>${formatNumber(totalInspected)}건</strong></div>
     `;
 
+    const maxMissionViews = Math.max(1, ...missionViewTotals.slice(1));
     el("missionTotalsStrip").innerHTML = Array.from({ length: 10 }, (_, idx) => {
       const n = idx + 1;
-      return `<div class="m-total-box"><span>미션 ${n}</span><strong>${formatNumber(missionViewTotals[n])}</strong></div>`;
+      const v = missionViewTotals[n];
+      const pct = v > 0 ? Math.max(5, Math.round((v / maxMissionViews) * 100)) : 0;
+      const isPeak = v > 0 && v === maxMissionViews;
+      return `
+        <div class="m-total-box ${isPeak ? "is-peak" : ""} ${v === 0 ? "is-empty" : ""}">
+          <span>미션 ${n}</span>
+          <strong>${formatNumber(v)}</strong>
+          <div class="m-spark-track"><div class="m-spark-fill" style="width:${pct}%"></div></div>
+        </div>
+      `;
     }).join("");
 
     const mode = el("adminViewMode").value;
