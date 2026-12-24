@@ -831,6 +831,58 @@ a.ox-badge.done:hover {
   background: var(--success-text);
 }
 
+.kpi-card.kpi-clickable {
+  cursor: pointer;
+  transition: border-color 160ms var(--ease-out), transform 140ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.kpi-card.kpi-clickable:hover {
+  border-color: var(--success-text);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.kpi-click-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--success-text);
+}
+
+.modal-box.modal-xl {
+  max-width: 760px;
+}
+
+.conv-add-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+
+.conv-add-box h4 {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  color: var(--brand-brown-dark);
+}
+
+.conv-add-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1.2fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 680px) {
+  .conv-add-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .conv-add-grid .btn {
+    grid-column: span 2;
+  }
+}
+
 .kpi-card span {
   font-size: 12.5px;
   font-weight: 600;
