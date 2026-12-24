@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>프리솔라 서포터즈 7기 | 담당자 대시보드</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img id="brandLogoImg" src="images/presolar-logo.png" alt="PRESOLAR" class="brand-logo" />
+        <span class="brand-badge">서포터즈 7기 · 담당자</span>
+      </div>
+      <div class="topbar-right">
+        <span id="modeBadge" class="mode-pill">로컬 미리보기 모드</span>
+        <a href="index.html" class="btn btn-outline btn-sm">서포터즈 화면 보기</a>
+        <button id="adminLogoutBtn" class="btn btn-ghost btn-sm hidden" type="button">로그아웃</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content" style="padding-top:24px;" id="adminDashboardRoot">
+    <!-- 로그인 게이트 -->
+    <section id="adminAuthGate" class="card" style="max-width:420px;margin:40px auto;">
+      <h2 style="margin:0 0 6px;color:var(--brand-brown);">담당자 로그인</h2>
+      <p class="muted" style="margin-bottom:14px;">관리자 비밀번호를 입력해 주세요.</p>
+      <div class="field">
+        <label for="adminPasswordInput">관리자 비밀번호</label>
+        <input id="adminPasswordInput" type="password" placeholder="비밀번호 입력" />
+        <small id="adminLoginMsg" class="field-msg error"></small>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+        <button id="submitAdminLoginBtn" class="btn btn-primary" type="button">로그인</button>
+      </div>
+    </section>
+
+    <!-- 로그인 후 대시보드 -->
+    <section id="tab-admin" class="hidden">
+      <div class="admin-mode-banner">
+        <strong>현재 [담당자 전용 대시보드] 화면입니다.</strong>
+        <span>서포터즈에게는 index.html만 공유되며, 이 페이지는 담당자 전용입니다.</span>
+      </div>
+
+      <div class="admin-subtabs">
+        <button class="admin-subtab-btn active" data-admin-sub="performance" type="button">성과 &amp; 조회수 관리</button>
+        <button class="admin-subtab-btn" data-admin-sub="dropouts" type="button">이탈자 관리</button>
+        <button class="admin-subtab-btn" data-admin-sub="public-board" type="button">전체 진행 현황</button>
+      </div>
+
+      <div id="admin-sub-performance">
+        <div class="kpi-grid" id="adminKpiGrid"></div>
+
+        <div class="card mission-totals-card">
+          <div class="card-header-row">
+            <h3>미션별 조회수 합계 (미션 1 ~ 10)</h3>
+            <div class="admin-actions">
+              <button id="openBulkViewsBtn" class="btn btn-outline btn-sm" type="button">조회수 일괄 붙여넣기</button>
+              <button id="exportCsvBtn" class="btn btn-primary btn-sm" type="button">엑셀(CSV) 다운로드</button>
+            </div>
+          </div>
+          <div id="missionTotalsStrip" class="mission-totals-strip"></div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <select id="adminViewMode">
+                <option value="summary">요약 성과표 (한눈에 보기)</option>
+                <option value="inspect">미션별 상세 (조회수·좋아요·댓글·지각)</option>
+                <option value="matrix">전체 M1~M10 조회수 매트릭스</option>
+              </select>
+              <select id="adminMissionSelect" class="hidden">
+                <option value="1">미션 1</option>
+                <option value="2">미션 2</option>
+                <option value="3">미션 3</option>
+                <option value="4">미션 4</option>
+                <option value="5">미션 5</option>
+                <option value="6">미션 6</option>
+                <option value="7">미션 7</option>
+                <option value="8">미션 8</option>
+                <option value="9">미션 9</option>
+                <option value="10">미션 10</option>
+              </select>
+              <select id="adminCategoryFilter">
+                <option value="all">전체 분류</option>
+                <option value="임신 준비 세트">임신 준비 세트</option>
+                <option value="임산부 / 수유부 세트">임산부 / 수유부 세트</option>
+              </select>
+              <select id="adminSortSelect">
+                <option value="id">번호순 (1~81)</option>
+                <option value="views_desc">총 조회수 높은순</option>
+                <option value="completed_desc">제출 많은순</option>
+              </select>
+            </div>
+            <div class="toolbar-right">
+              <input id="adminSearchInput" type="search" placeholder="이름 / 인스타 아이디 검색" />
+            </div>
+          </div>
+
+          <div class="highlight-legend">
+            <strong>조회수·선발 구분:</strong>
+            <span class="legend-chip tier1">1차: 1,000회 이상</span>
+            <span class="legend-chip tier2">2차: 미션1 대비 상승 (500회 이상)</span>
+            <span class="legend-chip both">1,000회 이상 + 미션1 대비 상승</span>
+            <span class="legend-chip late-chip">회색: M1 미제출 / 지각</span>
+          </div>
+
+          <div class="deadline-bar">
+            <label for="m3StartDateInput"><strong>미션3 시작일(월요일)</strong> 기준 (일요일 자정 마감 자동 지각 체크):</label>
+            <input id="m3StartDateInput" type="date" value="2026-12-28" />
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table admin-table" id="adminTable">
+              <thead id="adminTableHead"></thead>
+              <tbody id="adminTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 이탈자 관리 서브패널 -->
+      <div id="admin-sub-dropouts" class="hidden">
+        <div class="kpi-grid" id="dropoutKpiGrid"></div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h3>미션별 완료자 수 (클릭 시 전체 진행 현황으로 이동)</h3>
+          </div>
+          <div id="dropoutMissionCompletions" class="mission-totals-strip"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h3>미션별 이탈자 현황 그래프</h3>
+            <span class="muted">지원 119명 → 카톡 입장 89명 → 현재 진행 80명 / 이탈 9명</span>
+          </div>
+          <div id="dropoutChart" class="dropout-chart"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h3>이탈 사유 및 상세 내역</h3>
+          </div>
+          <div id="dropoutReasonsList" class="dropout-reasons-grid"></div>
+        </div>
+      </div>
+
+      <!-- 서포터즈 공개용 전체 진행 현황 미리보기 -->
+      <div id="admin-sub-public-board" class="hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <select id="boardCategoryFilter">
+                <option value="all">전체 분류 (81명)</option>
+                <option value="임신 준비 세트">임신 준비 세트 (33명)</option>
+                <option value="임산부 / 수유부 세트">임산부 / 수유부 세트 (48명)</option>
+              </select>
+              <select id="boardMissionFilter">
+                <option value="all">전체 미션 (1~10)</option>
+                <option value="1">미션 1 상세</option>
+                <option value="2">미션 2 상세</option>
+                <option value="3">미션 3 상세</option>
+                <option value="4">미션 4 상세</option>
+                <option value="5">미션 5 상세</option>
+                <option value="6">미션 6 상세</option>
+                <option value="7">미션 7 상세</option>
+                <option value="8">미션 8 상세</option>
+                <option value="9">미션 9 상세</option>
+                <option value="10">미션 10 상세</option>
+              </select>
+              <select id="boardStatusFilter">
+                <option value="all">완료 / 미완료 전체</option>
+                <option value="completed">완료자만 보기</option>
+                <option value="incomplete">미완료자만 보기</option>
+              </select>
+            </div>
+            <div class="toolbar-right">
+              <input id="boardSearchInput" type="search" placeholder="이름 또는 인스타 아이디 검색" />
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="publicBoardTable">
+              <thead id="publicBoardHead"></thead>
+              <tbody id="publicBoardBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 조회수 일괄 붙여넣기 모달 -->
+  <div id="bulkViewsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bulkModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-box modal-lg">
+      <h3 id="bulkModalTitle">미션별 조회수 일괄 붙여넣기</h3>
+      <p class="muted">엑셀/구글 시트에서 <strong>[이름 또는 인스타아이디] + [탭 또는 쉼표] + [조회수]</strong> 형식으로 복사해 붙여넣으세요.</p>
+      <div class="field">
+        <label for="bulkMissionSelect">적용할 미션 회차</label>
+        <select id="bulkMissionSelect">
+          <option value="1">미션 1</option>
+          <option value="2">미션 2</option>
+          <option value="3">미션 3</option>
+          <option value="4">미션 4</option>
+          <option value="5">미션 5</option>
+          <option value="6">미션 6</option>
+          <option value="7">미션 7</option>
+          <option value="8">미션 8</option>
+          <option value="9">미션 9</option>
+          <option value="10">미션 10</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="bulkTextarea">데이터 붙여넣기</label>
+        <textarea id="bulkTextarea" rows="7" placeholder="예시:&#10;nkyeonny	801&#10;wonlee_hw	592&#10;박기연, 1240"></textarea>
+        <small id="bulkPreviewMsg" class="field-msg"></small>
+      </div>
+      <div class="modal-actions">
+        <button id="cancelBulkBtn" class="btn btn-outline" type="button">닫기</button>
+        <button id="applyBulkBtn" class="btn btn-primary" type="button">일괄 반영하기</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="data/supporters.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
