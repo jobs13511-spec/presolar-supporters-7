@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>프리솔라 서포터즈 7기 | 미션 관리 &amp; 제출 포털</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 상단 네비게이션 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img id="brandLogoImg" src="images/presolar-logo.png" alt="PRESOLAR" class="brand-logo" />
+        <span class="brand-badge">서포터즈 7기</span>
+      </div>
+      <div class="topbar-right">
+        <span id="modeBadge" class="mode-pill">서포터즈 7기 포털</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 배너 히어로 -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-card">
+        <img id="heroBannerImg" src="images/supporters-banner.jpg" alt="약사가 만들고 약국에서 만나는 프리솔라 서포터즈 7기" class="hero-banner" />
+        <div class="hero-meta">
+          <div>
+            <h1>미션 관리 &amp; 제출하기</h1>
+            <p class="hero-sub">본인 확인 후 미션 1~10 회차별 릴스 링크와 프로필 링크 등록 여부를 입력·수정해 주세요.</p>
+          </div>
+          <div class="hero-stats" id="heroStats">
+            <div class="stat-chip"><span>총 미션</span><strong>10회차</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 메인 탭 -->
+  <main class="container main-content">
+    <nav class="tabs" aria-label="포털 메뉴">
+      <button class="tab-btn active" data-tab="submit" type="button">내 미션 제출 / 수정</button>
+      <button class="tab-btn" data-tab="board" type="button">전체 진행 현황</button>
+    </nav>
+
+    <!-- 1. 서포터즈 제출 / 수정 탭 (구글 폼 스타일 단일 폼 + 기존 내역 자동 불러오기) -->
+    <section id="tab-submit" class="tab-panel active">
+      <div class="form-stack">
+        <div class="card form-step-card">
+          <label class="form-q-title" for="supporterNameInput">성함(본명)을 적어주세요</label>
+          <p class="muted" style="margin-bottom:10px;">본명을 입력하면 기존 제출 내역을 바로 확인·수정할 수 있습니다.</p>
+          <input id="supporterNameInput" type="text" placeholder="응답자의 답변 (예: 홍길동)" list="supporterNameList" autocomplete="off" />
+          <datalist id="supporterNameList"></datalist>
+          <small id="nameMatchMsg" class="field-msg"></small>
+        </div>
+
+        <div class="card form-step-card">
+          <div class="form-q-title">제출 할 미션 회차를 선택해 주세요</div>
+          <p class="muted" style="margin-bottom:10px;">(응답자는 최대 1개 선택 가능)</p>
+          <div id="missionRadioGroup" class="mission-radio-list"></div>
+        </div>
+
+        <div class="card form-step-card">
+          <div class="form-q-title">프로필링크 / 개별링크(인포크링크)를 등록해 주셨나요?</div>
+          <p class="muted" style="margin-bottom:10px;">(선택 사항 · 해당 시 체크)</p>
+          <div class="radio-options-col">
+            <label class="radio-option">
+              <span class="radio-option-left">
+                <input type="radio" name="profileLinkStatus" value="done" />
+                <span>완료</span>
+              </span>
+            </label>
+            <label class="radio-option">
+              <span class="radio-option-left">
+                <input type="radio" name="profileLinkStatus" value="pending" checked />
+                <span>미완료</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card form-step-card">
+          <label class="form-q-title" for="missionUrlInput">릴스 링크(URL)를 업로드 해주세요</label>
+          <small id="existingSubmissionHint" class="field-msg" style="margin-bottom:6px;"></small>
+          <input id="missionUrlInput" type="url" placeholder="https://www.instagram.com/reel/..." />
+          <div class="form-submit-bar">
+            <span id="formLastUpdated" class="muted"></span>
+            <div style="display:flex;gap:8px;">
+              <a id="openExistingUrlBtn" class="btn btn-outline hidden" href="#" target="_blank" rel="noopener noreferrer">현재 링크 열기</a>
+              <button id="submitMissionFormBtn" class="btn btn-primary" type="button">제출하기</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 전체 진행 현황 탭 (서포터즈 공개용: 조회수 완전 제외) -->
+    <section id="tab-board" class="tab-panel">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <select id="boardCategoryFilter">
+              <option value="all">전체 분류 (81명)</option>
+              <option value="임신 준비 세트">임신 준비 세트 (33명)</option>
+              <option value="임산부 / 수유부 세트">임산부 / 수유부 세트 (48명)</option>
+            </select>
+            <select id="boardMissionFilter">
+              <option value="all">전체 미션 (1~10)</option>
+              <option value="1">미션 1 상세</option>
+              <option value="2">미션 2 상세</option>
+              <option value="3">미션 3 상세</option>
+              <option value="4">미션 4 상세</option>
+              <option value="5">미션 5 상세</option>
+              <option value="6">미션 6 상세</option>
+              <option value="7">미션 7 상세</option>
+              <option value="8">미션 8 상세</option>
+              <option value="9">미션 9 상세</option>
+              <option value="10">미션 10 상세</option>
+            </select>
+          </div>
+          <div class="toolbar-right">
+            <input id="boardSearchInput" type="search" placeholder="이름 또는 인스타 아이디 검색" />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table" id="publicBoardTable">
+            <thead id="publicBoardHead"></thead>
+            <tbody id="publicBoardBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="data/supporters.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
