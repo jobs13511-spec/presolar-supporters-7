@@ -784,12 +784,12 @@ a.ox-badge.done:hover {
 /* Admin KPIs */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 640px) {
   .kpi-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -825,6 +825,10 @@ a.ox-badge.done:hover {
 
 .kpi-card.kpi-danger::before {
   background: var(--danger);
+}
+
+.kpi-card.kpi-success::before {
+  background: var(--success-text);
 }
 
 .kpi-card span {
@@ -1027,6 +1031,30 @@ a.ox-badge.done:hover {
   border-color: #DC5C86;
   color: #9F1644;
   font-weight: 800;
+}
+
+.view-input.hl-conv {
+  background: #E5F3EA;
+  border-color: #3D9A61;
+  color: #165930;
+  font-weight: 800;
+  width: 92px !important;
+}
+
+.hl-tag.conv {
+  background: #E5F3EA;
+  color: #165930;
+  border: 1px solid #96CFA9;
+}
+
+.legend-chip.conv-chip {
+  background: #E5F3EA;
+  color: #165930;
+  border: 1px solid #96CFA9;
+}
+
+.data-table tbody tr.row-converted {
+  background: #F4FAF6;
 }
 
 .hl-tag {
