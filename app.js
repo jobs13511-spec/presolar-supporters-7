@@ -280,27 +280,22 @@
     throw new Error("실시간 DB(Supabase)가 연결되어 있지 않습니다.");
   }
 
-  async function updateAdminSupporterMeta(supporterId, followers, adminNote) {
+  async function updateAdminSupporterMeta(supporterId, followers, adminNote, conversionAmount = null) {
     const cleanFollowers = Math.max(0, parseInt(followers, 10) || 0);
+    const cleanConv = conversionAmount === null ? null : Math.max(0, parseInt(conversionAmount, 10) || 0);
     if (HAS_SUPABASE) {
       const { error } = await sb.rpc("admin_update_supporter_meta", {
         p_password: state.adminPassword,
         p_supporter_id: supporterId,
         p_followers: cleanFollowers,
-        p_admin_note: adminNote
+        p_admin_note: adminNote,
+        p_conversion_amount: cleanConv
       });
       if (error) throw error;
       await fetchAdminDashboard(state.adminPassword);
       return;
     }
-    const db = loadLocalDb();
-    const sup = db.supporters.find((s) => s.id === supporterId);
-    if (sup) {
-      sup.followers = cleanFollowers;
-      sup.adminNote = adminNote;
-      saveLocalDb(db);
-    }
-    await fetchAdminDashboard(state.adminPassword);
+    throw new Error("실시간 DB(Supabase)가 연결되어 있지 않습니다.");
   }
 
   // --- UI Helpers ---
@@ -722,11 +717,22 @@
       }
     }
 
+    let totalConversion = 0;
+    let convertedCount = 0;
+    for (const s of supporters) {
+      const amt = Number(s.conversionAmount || 0);
+      if (amt > 0) {
+        totalConversion += amt;
+        convertedCount++;
+      }
+    }
+
     el("adminKpiGrid").innerHTML = `
       <div class="kpi-card kpi-brown"><span>전체 서포터즈</span><strong>${supporters.length}명</strong></div>
       <div class="kpi-card"><span>총 미션 제출 건수</span><strong>${formatNumber(totalSubmissions)}건</strong></div>
       <div class="kpi-card kpi-accent"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
       <div class="kpi-card"><span>검수 완료 건수</span><strong>${formatNumber(totalInspected)}건</strong></div>
+      <div class="kpi-card kpi-success"><span>총 구매 전환</span><strong style="color:var(--success-text)">${formatNumber(totalConversion)}원 <small>${convertedCount}명</small></strong></div>
     `;
 
     const maxMissionViews = Math.max(1, ...missionViewTotals.slice(1));
@@ -801,6 +807,8 @@
       filtered.sort((a, b) => b.totalViews - a.totalViews || a.id - b.id);
     } else if (sort === "completed_desc") {
       filtered.sort((a, b) => b.completedCount - a.completedCount || a.id - b.id);
+    } else if (sort === "conversion_desc") {
+      filtered.sort((a, b) => Number(b.conversionAmount || 0) - Number(a.conversionAmount || 0) || a.id - b.id);
     } else {
       filtered.sort((a, b) => a.id - b.id);
     }
@@ -821,15 +829,18 @@
           <th class="center-col">평균 조회수</th>
           <th class="center-col">총 좋아요</th>
           <th class="center-col">총 댓글</th>
+          <th class="center-col">구매 전환(원)</th>
           <th>비고</th>
         </tr>
       `;
       body.innerHTML = filtered.map((s) => {
         const avg = s.completedCount > 0 ? Math.round(s.totalViews / s.completedCount) : 0;
+        const convAmt = Number(s.conversionAmount || 0);
+        const convTag = convAmt > 0 ? `<span class="hl-tag conv">구매 전환</span>` : "";
         const lateTag = s.m1Missing ? `<span class="hl-tag late">M1 미제출</span>` : (s.lateCount > 0 ? `<span class="hl-tag late">지각 ${s.lateCount}회</span>` : "");
-        const tags = `${s.awardTag}${s.hasTier1 ? `<span class="hl-tag tier1">1,000+</span>` : ""}${s.hasTier2 ? `<span class="hl-tag tier2">M1↑</span>` : ""}${lateTag}`;
+        const tags = `${convTag}${s.awardTag}${s.hasTier1 ? `<span class="hl-tag tier1">1,000+</span>` : ""}${s.hasTier2 ? `<span class="hl-tag tier2">M1↑</span>` : ""}${lateTag}`;
         return `
-          <tr class="${s.m1Missing ? "row-late-gray" : ""}">
+          <tr class="${s.m1Missing ? "row-late-gray" : ""}${convAmt > 0 ? " row-converted" : ""}">
             <td class="num-col">${s.id}</td>
             <td>${escapeHtml(s.category)}</td>
             <td><strong>${escapeHtml(s.name)}</strong>${tags}</td>
@@ -840,6 +851,7 @@
             <td class="center-col">${formatNumber(avg)}</td>
             <td class="center-col">${formatNumber(s.totalLikes)}</td>
             <td class="center-col">${formatNumber(s.totalComments)}</td>
+            <td class="center-col"><input class="view-input admin-conversion-input ${convAmt > 0 ? "hl-conv" : ""}" type="number" min="0" step="100" data-sid="${s.id}" value="${convAmt}" /></td>
             <td><input class="note-input admin-note-input" type="text" data-sid="${s.id}" value="${escapeHtml(s.adminNote)}" placeholder="비고" /></td>
           </tr>
         `;
@@ -973,15 +985,16 @@
       });
     });
 
-    body.querySelectorAll(".admin-follower-input, .admin-note-input").forEach((inp) => {
+    body.querySelectorAll(".admin-follower-input, .admin-conversion-input, .admin-note-input").forEach((inp) => {
       inp.addEventListener("change", async () => {
         const sid = Number(inp.dataset.sid);
         const row = inp.closest("tr");
         const sup = state.adminSupporters.find((s) => s.id === sid) || {};
         const followersVal = row.querySelector(".admin-follower-input")?.value ?? sup.followers ?? 0;
+        const convVal = row.querySelector(".admin-conversion-input")?.value ?? sup.conversionAmount ?? 0;
         const noteVal = row.querySelector(".admin-note-input")?.value ?? sup.adminNote ?? "";
         try {
-          await updateAdminSupporterMeta(sid, followersVal, noteVal);
+          await updateAdminSupporterMeta(sid, followersVal, noteVal, convVal);
           renderAdminDashboard();
           showToast("서포터즈 정보가 저장되었습니다.");
         } catch (err) {
@@ -993,7 +1006,7 @@
 
   function exportAdminCsv() {
     const headers = [
-      "번호", "분류", "이름", "인스타 아이디", "팔로워",
+      "번호", "분류", "이름", "인스타 아이디", "팔로워", "구매 전환(원)",
       ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_URL`),
       ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_조회수`),
       ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_좋아요`),
@@ -1014,7 +1027,7 @@
         views.push(v); likes.push(l); comments.push(c);
         totalV += v; totalL += l; totalC += c;
       }
-      const row = [s.id, s.category, s.name, s.instaId, s.followers || 0, ...urls, ...views, ...likes, ...comments, totalV, totalL, totalC, s.adminNote || ""]
+      const row = [s.id, s.category, s.name, s.instaId, s.followers || 0, s.conversionAmount || 0, ...urls, ...views, ...likes, ...comments, totalV, totalL, totalC, s.adminNote || ""]
         .map((cell) => `"${String(cell).replace(/"/g, '""')}"`);
       lines.push(row.join(","));
     }
