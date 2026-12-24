@@ -673,13 +673,14 @@
     }
     el("dropoutChart").innerHTML = ds.byStage.map((d) => {
       const pct = d.count > 0 ? Math.max(6, Math.round((d.count / maxVal) * 100)) : 0;
+      const valBottom = d.count > 0 ? `calc(${pct}% + 6px)` : "8px";
       const barHtml = d.count > 0
         ? `<div class="dropout-bar-fill" style="height:${pct}%"></div>`
         : `<div class="dropout-bar-zero"></div>`;
       return `
         <div class="dropout-bar-col">
           <div class="dropout-bar-track">
-            <span class="dropout-bar-val ${d.count === 0 ? "is-zero" : ""}">${d.count}명</span>
+            <span class="dropout-bar-val ${d.count === 0 ? "is-zero" : ""}" style="bottom:${valBottom}">${d.count}명</span>
             ${barHtml}
           </div>
           <span class="dropout-bar-lbl">${d.label}</span>
