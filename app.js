@@ -16,6 +16,7 @@
     adminPassword: "",
     adminSupporters: [],
     adminMissions: [],
+    adminConversions: [],
     adminDropouts: null
   };
 
@@ -252,6 +253,7 @@
       if (error) throw error;
       state.adminSupporters = data.supporters || [];
       state.adminMissions = data.missions || [];
+      state.adminConversions = data.conversions || [];
       state.adminDropouts = data.dropouts || null;
       return;
     }
@@ -296,6 +298,95 @@
       return;
     }
     throw new Error("실시간 DB(Supabase)가 연결되어 있지 않습니다.");
+  }
+
+  async function upsertAdminConversion(conversionId, supporterId, missionNumber, amount, memo) {
+    const { error } = await sb.rpc("admin_upsert_conversion", {
+      p_password: state.adminPassword,
+      p_conversion_id: conversionId || null,
+      p_supporter_id: Number(supporterId),
+      p_mission_number: missionNumber ? Number(missionNumber) : null,
+      p_amount: Math.max(0, parseInt(amount, 10) || 0),
+      p_memo: memo || ""
+    });
+    if (error) throw error;
+    await fetchAdminDashboard(state.adminPassword);
+  }
+
+  async function deleteAdminConversion(conversionId) {
+    const { error } = await sb.rpc("admin_delete_conversion", {
+      p_password: state.adminPassword,
+      p_conversion_id: Number(conversionId)
+    });
+    if (error) throw error;
+    await fetchAdminDashboard(state.adminPassword);
+  }
+
+  function renderConversionModal() {
+    const list = state.adminConversions || [];
+    const totalAmt = list.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    el("convModalSummary").textContent = `총 ${list.length}건 · 합계 ${formatNumber(totalAmt)}원`;
+
+    const supSel = el("convAddSupporter");
+    if (supSel && supSel.options.length === 0) {
+      supSel.innerHTML = state.adminSupporters
+        .map((s) => `<option value="${s.id}">${s.id}. ${escapeHtml(s.name)} (@${escapeHtml(s.instaId)})</option>`)
+        .join("");
+    }
+
+    const tbody = el("convModalTableBody");
+    if (list.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="center-col muted" style="padding:20px;">등록된 구매 전환 내역이 없습니다.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = list.map((c) => {
+      const mOptions = `<option value="" ${c.missionNumber == null ? "selected" : ""}>미지정</option>` +
+        Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}" ${Number(c.missionNumber) === i + 1 ? "selected" : ""}>미션 ${i + 1}</option>`).join("");
+      return `
+        <tr>
+          <td><strong>${escapeHtml(c.name)}</strong></td>
+          <td><a class="insta-link" href="https://www.instagram.com/${encodeURIComponent(c.instaId)}/" target="_blank" rel="noopener noreferrer">@${escapeHtml(c.instaId)}</a></td>
+          <td><select class="conv-row-mission" data-cid="${c.id}" data-sid="${c.supporterId}" style="min-width:96px;padding:5px 7px;font-size:12.5px;">${mOptions}</select></td>
+          <td class="center-col"><input class="view-input hl-conv conv-row-amount" type="number" min="0" step="100" data-cid="${c.id}" data-sid="${c.supporterId}" value="${c.amount || 0}" /></td>
+          <td><input class="note-input conv-row-memo" type="text" data-cid="${c.id}" data-sid="${c.supporterId}" value="${escapeHtml(c.memo || "")}" placeholder="메모" /></td>
+          <td class="center-col"><button class="btn btn-outline btn-sm conv-del-btn" data-cid="${c.id}" type="button" style="padding:4px 9px;color:var(--danger);">삭제</button></td>
+        </tr>
+      `;
+    }).join("");
+
+    tbody.querySelectorAll(".conv-row-mission, .conv-row-amount, .conv-row-memo").forEach((inp) => {
+      inp.addEventListener("change", async () => {
+        const cid = Number(inp.dataset.cid);
+        const sid = Number(inp.dataset.sid);
+        const row = inp.closest("tr");
+        const mVal = row.querySelector(".conv-row-mission")?.value || null;
+        const aVal = row.querySelector(".conv-row-amount")?.value ?? 0;
+        const memoVal = row.querySelector(".conv-row-memo")?.value ?? "";
+        try {
+          await upsertAdminConversion(cid, sid, mVal, aVal, memoVal);
+          renderConversionModal();
+          renderAdminDashboard();
+          showToast("구매 전환 내역이 수정되었습니다.");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
+
+    tbody.querySelectorAll(".conv-del-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("이 구매 전환 내역을 삭제할까요?")) return;
+        try {
+          await deleteAdminConversion(btn.dataset.cid);
+          renderConversionModal();
+          renderAdminDashboard();
+          showToast("삭제되었습니다.");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
   }
 
   // --- UI Helpers ---
@@ -732,8 +823,21 @@
       <div class="kpi-card"><span>총 미션 제출 건수</span><strong>${formatNumber(totalSubmissions)}건</strong></div>
       <div class="kpi-card kpi-accent"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
       <div class="kpi-card"><span>검수 완료 건수</span><strong>${formatNumber(totalInspected)}건</strong></div>
-      <div class="kpi-card kpi-success"><span>총 구매 전환</span><strong style="color:var(--success-text)">${formatNumber(totalConversion)}원 <small>${convertedCount}명</small></strong></div>
+      <div id="openConversionModalCard" class="kpi-card kpi-success kpi-clickable" role="button" tabindex="0" title="클릭하여 구매 전환 상세 보기">
+        <span>총 구매 전환</span>
+        <strong style="color:var(--success-text)">${formatNumber(totalConversion)}원 <small>${convertedCount}명</small></strong>
+        <span class="kpi-click-hint">클릭하여 성함·미션별 상세 보기</span>
+      </div>
     `;
+    const convCard = el("openConversionModalCard");
+    if (convCard) {
+      const openConv = () => {
+        renderConversionModal();
+        el("conversionDetailModal").classList.remove("hidden");
+      };
+      convCard.addEventListener("click", openConv);
+      convCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openConv(); } });
+    }
 
     const maxMissionViews = Math.max(1, ...missionViewTotals.slice(1));
     el("missionTotalsStrip").innerHTML = Array.from({ length: 10 }, (_, idx) => {
@@ -1169,6 +1273,33 @@
     });
     el("adminSearchInput").addEventListener("input", renderAdminDashboard);
     el("exportCsvBtn").addEventListener("click", exportAdminCsv);
+
+    // Conversion detail modal
+    el("closeConvModalBtn")?.addEventListener("click", () => el("conversionDetailModal").classList.add("hidden"));
+    el("convModalBackdrop")?.addEventListener("click", () => el("conversionDetailModal").classList.add("hidden"));
+    el("convAddBtn")?.addEventListener("click", async () => {
+      const sid = el("convAddSupporter").value;
+      const mVal = el("convAddMission").value || null;
+      const aVal = el("convAddAmount").value;
+      const memoVal = el("convAddMemo").value.trim();
+      if (!sid || !aVal || Number(aVal) <= 0) {
+        showToast("서포터즈와 0원 이상의 금액을 입력해 주세요.", true);
+        return;
+      }
+      el("convAddBtn").disabled = true;
+      try {
+        await upsertAdminConversion(null, sid, mVal, aVal, memoVal);
+        el("convAddAmount").value = "";
+        el("convAddMemo").value = "";
+        renderConversionModal();
+        renderAdminDashboard();
+        showToast("구매 전환 내역이 추가되었습니다.");
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        el("convAddBtn").disabled = false;
+      }
+    });
 
     // Bulk views modal
     el("openBulkViewsBtn").addEventListener("click", () => {
