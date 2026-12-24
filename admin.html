@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>프리솔라 서포터즈 7기 | 담당자 대시보드</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -136,10 +136,21 @@
 
         <div class="card">
           <div class="card-header-row">
+            <div>
+              <h3>지원 → 참여 → 이탈 전환 현황</h3>
+              <p class="card-header-sub">전체 지원 119명 기준 카톡 입장·진행·이탈 비율</p>
+            </div>
+          </div>
+          <div id="dropoutFunnel" class="funnel-wrap"></div>
+
+          <div class="card-header-row" style="margin-top:8px;">
             <h3>미션별 이탈자 현황 그래프</h3>
             <span class="muted">지원 119명 → 카톡 입장 89명 → 현재 진행 80명 / 이탈 9명</span>
           </div>
-          <div id="dropoutChart" class="dropout-chart"></div>
+          <div class="dropout-chart-shell">
+            <div id="dropoutGridlines" class="dropout-gridlines" aria-hidden="true"></div>
+            <div id="dropoutChart" class="dropout-chart"></div>
+          </div>
         </div>
 
         <div class="card">
