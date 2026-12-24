@@ -518,7 +518,16 @@ input:focus, select:focus, textarea:focus {
 
 @media (max-width: 520px) {
   .mission-radio-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .mission-radio-list .radio-option {
+    padding: 10px 9px;
+    font-size: 13px;
+  }
+  .mission-radio-list .status-pill {
+    font-size: 11px;
+    padding: 2px 6px;
   }
 }
 
@@ -1058,6 +1067,7 @@ a.ox-badge.done:hover {
 
 .deadline-bar input[type="date"] {
   width: auto;
+  min-width: 162px;
   padding: 6px 10px;
   font-size: var(--text-sm);
 }
@@ -1403,6 +1413,9 @@ th.sortable-th:hover {
 }
 
 @media (max-width: 560px) {
+  .topbar {
+    position: static;
+  }
   .container {
     padding: 0 14px;
   }
@@ -1486,6 +1499,8 @@ th.sortable-th:hover {
     font-size: 22px;
   }
   .table-wrap {
+    max-height: 68vh;
+    overflow: auto;
     -webkit-overflow-scrolling: touch;
   }
 }
