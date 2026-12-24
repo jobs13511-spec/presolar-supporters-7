@@ -6,31 +6,6 @@
   const BRANDING_KEY = "presolar_7_branding_v1";
   const DEADLINE_KEY = "presolar_7_m3_start_v1";
 
-  const DROPOUT_SUMMARY = {
-    applied: 119,
-    kakaoJoined: 89,
-    activeNow: 80,
-    droppedOut: 9,
-    byStage: [
-      { label: "시작 전", count: 4 },
-      { label: "미션 1", count: 4 },
-      { label: "미션 2", count: 1 },
-      { label: "미션 3", count: 0 },
-      { label: "미션 4", count: 0 },
-      { label: "미션 5", count: 0 },
-      { label: "미션 6", count: 0 },
-      { label: "미션 7", count: 0 },
-      { label: "미션 8", count: 0 },
-      { label: "미션 9", count: 0 },
-      { label: "미션 10", count: 0 }
-    ],
-    reasons: [
-      { stage: "미션 시작 전", count: "1명", title: "사유 미상 퇴장", desc: "별도 사유를 밝히지 않고 미션1 시작 전 카톡방 퇴장" },
-      { stage: "미션 시작 전", count: "3명", title: "가이드 확인 후 진행 불가", desc: "미션 가이드를 확인한 후 활동 진행이 어렵다고 답변" },
-      { stage: "미션 1~2", count: "5명", title: "유산·육아·건강상 중단", desc: "유산 및 육아, 건강상의 문제로 활동 중단 (반품 처리 완료)" }
-    ]
-  };
-
   const state = {
     supporters: [],
     publicMissions: [], // { supporterId, missionNumber, reelsUrl, profileLinkDone, isInspected, updatedAt }
@@ -40,7 +15,8 @@
     boardSortDir: "asc",
     adminPassword: "",
     adminSupporters: [],
-    adminMissions: []
+    adminMissions: [],
+    adminDropouts: null
   };
 
   const el = (id) => document.getElementById(id);
@@ -276,18 +252,13 @@
       if (error) throw error;
       state.adminSupporters = data.supporters || [];
       state.adminMissions = data.missions || [];
+      state.adminDropouts = data.dropouts || null;
       return;
     }
-    const expected = CFG.DEMO_ADMIN_PASSWORD || "presolar7";
-    if (password !== expected) {
-      throw new Error("관리자 비밀번호가 올바르지 않습니다.");
-    }
-    const db = loadLocalDb();
-    state.adminSupporters = db.supporters;
-    state.adminMissions = db.missions;
+    throw new Error("실시간 DB(Supabase)가 연결되어 있지 않습니다.");
   }
 
-  async function updateAdminMissionMetrics(supporterId, missionNumber, viewCount, likeCount, commentCount, isInspected) {
+  async function updateAdminMissionMetrics(supporterId, missionNumber, viewCount, likeCount, commentCount, isInspected, isLate = null) {
     const cleanViews = Math.max(0, parseInt(viewCount, 10) || 0);
     const cleanLikes = Math.max(0, parseInt(likeCount, 10) || 0);
     const cleanComments = Math.max(0, parseInt(commentCount, 10) || 0);
@@ -299,36 +270,14 @@
         p_view_count: cleanViews,
         p_like_count: cleanLikes,
         p_comment_count: cleanComments,
-        p_is_inspected: Boolean(isInspected)
+        p_is_inspected: Boolean(isInspected),
+        p_is_late: isLate
       });
       if (error) throw error;
       await fetchAdminDashboard(state.adminPassword);
       return;
     }
-    const db = loadLocalDb();
-    const idx = db.missions.findIndex((m) => m.supporterId === supporterId && m.missionNumber === missionNumber);
-    const now = new Date().toISOString();
-    if (idx >= 0) {
-      db.missions[idx].viewCount = cleanViews;
-      db.missions[idx].likeCount = cleanLikes;
-      db.missions[idx].commentCount = cleanComments;
-      db.missions[idx].isInspected = Boolean(isInspected);
-      db.missions[idx].updatedAt = now;
-    } else {
-      db.missions.push({
-        supporterId,
-        missionNumber,
-        reelsUrl: "",
-        profileLinkDone: false,
-        isInspected: Boolean(isInspected),
-        viewCount: cleanViews,
-        likeCount: cleanLikes,
-        commentCount: cleanComments,
-        updatedAt: now
-      });
-    }
-    saveLocalDb(db);
-    await fetchAdminDashboard(state.adminPassword);
+    throw new Error("실시간 DB(Supabase)가 연결되어 있지 않습니다.");
   }
 
   async function updateAdminSupporterMeta(supporterId, followers, adminNote) {
@@ -649,11 +598,12 @@
   }
 
   function renderDropoutManagement() {
+    const ds = state.adminDropouts || { applied: 0, kakaoJoined: 0, activeNow: 0, droppedOut: 0, byStage: [], reasons: [] };
     el("dropoutKpiGrid").innerHTML = `
-      <div class="kpi-card"><span>지원 인원</span><strong>${DROPOUT_SUMMARY.applied}명</strong></div>
-      <div class="kpi-card"><span>카톡 입장</span><strong>${DROPOUT_SUMMARY.kakaoJoined}명</strong></div>
-      <div class="kpi-card"><span>현재 진행 인원</span><strong>${DROPOUT_SUMMARY.activeNow}명</strong></div>
-      <div class="kpi-card"><span>이탈 인원 (카톡 입장 기준)</span><strong style="color:var(--danger)">${DROPOUT_SUMMARY.droppedOut}명</strong></div>
+      <div class="kpi-card"><span>지원 인원</span><strong>${ds.applied}명</strong></div>
+      <div class="kpi-card"><span>카톡 입장</span><strong>${ds.kakaoJoined}명</strong></div>
+      <div class="kpi-card"><span>현재 진행 인원</span><strong>${ds.activeNow}명</strong></div>
+      <div class="kpi-card"><span>이탈 인원 (카톡 입장 기준)</span><strong style="color:var(--danger)">${ds.droppedOut}명</strong></div>
     `;
 
     const missionCounts = Array(11).fill(0);
@@ -683,8 +633,8 @@
         renderPublicBoard();
       });
     });
-    const maxVal = Math.max(1, ...DROPOUT_SUMMARY.byStage.map((d) => d.count));
-    el("dropoutChart").innerHTML = DROPOUT_SUMMARY.byStage.map((d) => {
+    const maxVal = Math.max(1, ...ds.byStage.map((d) => d.count));
+    el("dropoutChart").innerHTML = ds.byStage.map((d) => {
       const pct = Math.round((d.count / maxVal) * 100);
       return `
         <div class="dropout-bar-col">
@@ -696,7 +646,7 @@
         </div>
       `;
     }).join("");
-    el("dropoutReasonsList").innerHTML = DROPOUT_SUMMARY.reasons.map((r) => `
+    el("dropoutReasonsList").innerHTML = ds.reasons.map((r) => `
       <div class="reason-card">
         <h4><span>[${escapeHtml(r.stage)}] ${escapeHtml(r.title)}</span><span>${escapeHtml(r.count)}</span></h4>
         <p>${escapeHtml(r.desc)}</p>
@@ -955,17 +905,14 @@
       cb.addEventListener("change", async () => {
         const sid = Number(cb.dataset.sid);
         const mNum = Number(cb.dataset.m);
-        const db = loadLocalDb();
-        const idx = db.missions.findIndex((m) => m.supporterId === sid && m.missionNumber === mNum);
-        if (idx >= 0) {
-          db.missions[idx].isLate = cb.checked;
-        } else {
-          db.missions.push({ supporterId: sid, missionNumber: mNum, reelsUrl: "", profileLinkDone: false, isInspected: false, isLate: cb.checked, viewCount: 0, likeCount: 0, commentCount: 0, updatedAt: new Date().toISOString() });
+        const m = getAdminMissionMap(sid)[mNum] || {};
+        try {
+          await updateAdminMissionMetrics(sid, mNum, m.viewCount ?? 0, m.likeCount ?? 0, m.commentCount ?? 0, m.isInspected ?? false, cb.checked);
+          renderAdminDashboard();
+          showToast("지각 여부가 저장되었습니다.");
+        } catch (err) {
+          showToast(err.message, true);
         }
-        saveLocalDb(db);
-        await fetchAdminDashboard(state.adminPassword);
-        renderAdminDashboard();
-        showToast("지각 여부가 저장되었습니다.");
       });
     });
 
