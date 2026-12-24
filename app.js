@@ -1,0 +1,1217 @@
+(() => {
+  const CFG = window.PRESOLAR_CONFIG || {};
+  const HAS_SUPABASE = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+  const sb = HAS_SUPABASE ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
+  const STORAGE_KEY = "presolar_7_portal_v1";
+  const BRANDING_KEY = "presolar_7_branding_v1";
+  const DEADLINE_KEY = "presolar_7_m3_start_v1";
+
+  const DROPOUT_SUMMARY = {
+    applied: 119,
+    kakaoJoined: 89,
+    activeNow: 80,
+    droppedOut: 9,
+    byStage: [
+      { label: "시작 전", count: 4 },
+      { label: "미션 1", count: 4 },
+      { label: "미션 2", count: 1 },
+      { label: "미션 3", count: 0 },
+      { label: "미션 4", count: 0 },
+      { label: "미션 5", count: 0 },
+      { label: "미션 6", count: 0 },
+      { label: "미션 7", count: 0 },
+      { label: "미션 8", count: 0 },
+      { label: "미션 9", count: 0 },
+      { label: "미션 10", count: 0 }
+    ],
+    reasons: [
+      { stage: "미션 시작 전", count: "1명", title: "사유 미상 퇴장", desc: "별도 사유를 밝히지 않고 미션1 시작 전 카톡방 퇴장" },
+      { stage: "미션 시작 전", count: "3명", title: "가이드 확인 후 진행 불가", desc: "미션 가이드를 확인한 후 활동 진행이 어렵다고 답변" },
+      { stage: "미션 1~2", count: "5명", title: "유산·육아·건강상 중단", desc: "유산 및 육아, 건강상의 문제로 활동 중단 (반품 처리 완료)" }
+    ]
+  };
+
+  const state = {
+    supporters: [],
+    publicMissions: [], // { supporterId, missionNumber, reelsUrl, profileLinkDone, isInspected, updatedAt }
+    selectedSupporter: null, // { id, category, name, instaId }
+    selectedMissionNumber: 1,
+    boardSortKey: "default",
+    boardSortDir: "asc",
+    adminPassword: "",
+    adminSupporters: [],
+    adminMissions: []
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function normalizeInsta(str) {
+    return String(str ?? "").trim().replace(/^@+/, "").toLowerCase();
+  }
+
+  function isValidInstagramUrl(url) {
+    if (!url) return true;
+    return /^https?:\/\/(www\.)?instagram\.com\/.+/i.test(url.trim());
+  }
+
+  function formatNumber(n) {
+    return Number(n || 0).toLocaleString("ko-KR");
+  }
+
+  function formatDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  let toastTimer = null;
+  function showToast(msg, isError = false) {
+    const t = el("toast");
+    t.textContent = msg;
+    t.className = isError ? "toast error" : "toast";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add("hidden"), 3000);
+  }
+
+  function applyBrandingFromStorage() {
+    try {
+      if (!localStorage.getItem("presolar_logo_migrated_v2")) {
+        const oldRaw = localStorage.getItem(BRANDING_KEY);
+        if (oldRaw) {
+          const oldParsed = JSON.parse(oldRaw);
+          delete oldParsed.logoDataUrl;
+          localStorage.setItem(BRANDING_KEY, JSON.stringify(oldParsed));
+        }
+        localStorage.setItem("presolar_logo_migrated_v2", "1");
+      }
+      const raw = localStorage.getItem(BRANDING_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved.logoDataUrl) el("brandLogoImg").src = saved.logoDataUrl;
+      if (saved.bannerDataUrl) el("heroBannerImg").src = saved.bannerDataUrl;
+    } catch (_) {}
+  }
+
+  function saveBrandingKey(field, value) {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(BRANDING_KEY) || "{}");
+    } catch (_) {}
+    if (value) saved[field] = value;
+    else delete saved[field];
+    localStorage.setItem(BRANDING_KEY, JSON.stringify(saved));
+    applyBrandingFromStorage();
+  }
+
+  function handleImageUpload(inputEl, field, label) {
+    const file = inputEl.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      saveBrandingKey(field, reader.result);
+      showToast(`${label} 이미지가 변경되었습니다.`);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // --- Demo LocalStorage Store ---
+  function loadLocalDb() {
+    let db = null;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.supporters) && parsed.supporters.length > 0) {
+          db = parsed;
+        }
+      } catch (_) {}
+    }
+    if (!db) {
+      db = {
+        supporters: (window.SUPPORTERS_SEED || []).map((s) => ({
+          ...s,
+          followers: s.followers || 0,
+          adminNote: ""
+        })),
+        missions: []
+      };
+    }
+    // Merge verified initial mission seeds if missing or 0
+    const seeds = window.INITIAL_MISSIONS_SEED || [];
+    let changed = !raw;
+    for (const sup of db.supporters) {
+      if (sup.followers === undefined) {
+        sup.followers = 0;
+        changed = true;
+      }
+      const seedSup = (window.SUPPORTERS_SEED || []).find((s) => s.id === sup.id);
+      if (seedSup) {
+        if (sup.instaId !== seedSup.instaId) {
+          sup.instaId = seedSup.instaId;
+          changed = true;
+        }
+        if (seedSup.followers && Number(sup.followers || 0) === 0) {
+          sup.followers = seedSup.followers;
+          changed = true;
+        }
+      }
+    }
+    for (const seed of seeds) {
+      const idx = db.missions.findIndex(
+        (m) => m.supporterId === seed.supporterId && m.missionNumber === seed.missionNumber
+      );
+      if (idx < 0) {
+        db.missions.push({ ...seed, updatedAt: new Date().toISOString() });
+        changed = true;
+      } else {
+        const cur = db.missions[idx];
+        if (Number(cur.viewCount || 0) === 0 && seed.viewCount) {
+          cur.viewCount = seed.viewCount;
+          changed = true;
+        }
+        if (Number(cur.likeCount || 0) === 0 && seed.likeCount) {
+          cur.likeCount = seed.likeCount;
+          changed = true;
+        }
+        if (Number(cur.commentCount || 0) === 0 && seed.commentCount) {
+          cur.commentCount = seed.commentCount;
+          changed = true;
+        }
+        if (!cur.reelsUrl && seed.reelsUrl) {
+          cur.reelsUrl = seed.reelsUrl;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    }
+    return db;
+  }
+
+  function saveLocalDb(db) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  }
+
+  // --- Data API Abstraction ---
+  async function fetchPublicBoard() {
+    if (HAS_SUPABASE) {
+      const { data, error } = await sb.rpc("get_public_board");
+      if (error) throw error;
+      state.supporters = data.supporters || [];
+      state.publicMissions = data.missions || [];
+      return;
+    }
+    const db = loadLocalDb();
+    state.supporters = db.supporters.map(({ id, category, name, instaId }) => ({ id, category, name, instaId }));
+    state.publicMissions = db.missions
+      .filter((m) => m.reelsUrl || m.profileLinkDone)
+      .map(({ supporterId, missionNumber, reelsUrl, profileLinkDone, isInspected, updatedAt }) => ({
+        supporterId,
+        missionNumber,
+        reelsUrl,
+        profileLinkDone,
+        isInspected,
+        updatedAt
+      }));
+  }
+
+  async function saveSupporterMission(supporterId, missionNumber, reelsUrl, profileLinkDone) {
+    const cleanUrl = reelsUrl.trim();
+    if (cleanUrl && !isValidInstagramUrl(cleanUrl)) {
+      throw new Error("올바른 인스타그램 URL을 입력해 주세요. (예: https://www.instagram.com/reel/...)");
+    }
+
+    if (HAS_SUPABASE) {
+      const { error } = await sb.rpc("submit_supporter_mission", {
+        p_supporter_id: supporterId,
+        p_mission_number: missionNumber,
+        p_reels_url: cleanUrl,
+        p_profile_link_done: profileLinkDone
+      });
+      if (error) throw error;
+      await fetchPublicBoard();
+      return;
+    }
+
+    const db = loadLocalDb();
+    const sup = db.supporters.find((s) => s.id === supporterId);
+    if (!sup) {
+      throw new Error("서포터즈 정보를 찾을 수 없습니다.");
+    }
+    const idx = db.missions.findIndex((m) => m.supporterId === supporterId && m.missionNumber === missionNumber);
+    const now = new Date().toISOString();
+    if (idx >= 0) {
+      db.missions[idx] = { ...db.missions[idx], reelsUrl: cleanUrl, profileLinkDone, updatedAt: now };
+    } else {
+      db.missions.push({
+        supporterId,
+        missionNumber,
+        reelsUrl: cleanUrl,
+        profileLinkDone,
+        isInspected: false,
+        viewCount: 0,
+        likeCount: 0,
+        commentCount: 0,
+        updatedAt: now
+      });
+    }
+    saveLocalDb(db);
+    await fetchPublicBoard();
+  }
+
+  async function fetchAdminDashboard(password) {
+    if (HAS_SUPABASE) {
+      const { data, error } = await sb.rpc("admin_get_dashboard", { p_password: password });
+      if (error) throw error;
+      state.adminSupporters = data.supporters || [];
+      state.adminMissions = data.missions || [];
+      return;
+    }
+    const expected = CFG.DEMO_ADMIN_PASSWORD || "presolar7";
+    if (password !== expected) {
+      throw new Error("관리자 비밀번호가 올바르지 않습니다.");
+    }
+    const db = loadLocalDb();
+    state.adminSupporters = db.supporters;
+    state.adminMissions = db.missions;
+  }
+
+  async function updateAdminMissionMetrics(supporterId, missionNumber, viewCount, likeCount, commentCount, isInspected) {
+    const cleanViews = Math.max(0, parseInt(viewCount, 10) || 0);
+    const cleanLikes = Math.max(0, parseInt(likeCount, 10) || 0);
+    const cleanComments = Math.max(0, parseInt(commentCount, 10) || 0);
+    if (HAS_SUPABASE) {
+      const { error } = await sb.rpc("admin_update_mission_metrics", {
+        p_password: state.adminPassword,
+        p_supporter_id: supporterId,
+        p_mission_number: missionNumber,
+        p_view_count: cleanViews,
+        p_like_count: cleanLikes,
+        p_comment_count: cleanComments,
+        p_is_inspected: Boolean(isInspected)
+      });
+      if (error) throw error;
+      await fetchAdminDashboard(state.adminPassword);
+      return;
+    }
+    const db = loadLocalDb();
+    const idx = db.missions.findIndex((m) => m.supporterId === supporterId && m.missionNumber === missionNumber);
+    const now = new Date().toISOString();
+    if (idx >= 0) {
+      db.missions[idx].viewCount = cleanViews;
+      db.missions[idx].likeCount = cleanLikes;
+      db.missions[idx].commentCount = cleanComments;
+      db.missions[idx].isInspected = Boolean(isInspected);
+      db.missions[idx].updatedAt = now;
+    } else {
+      db.missions.push({
+        supporterId,
+        missionNumber,
+        reelsUrl: "",
+        profileLinkDone: false,
+        isInspected: Boolean(isInspected),
+        viewCount: cleanViews,
+        likeCount: cleanLikes,
+        commentCount: cleanComments,
+        updatedAt: now
+      });
+    }
+    saveLocalDb(db);
+    await fetchAdminDashboard(state.adminPassword);
+  }
+
+  async function updateAdminSupporterMeta(supporterId, followers, adminNote) {
+    const cleanFollowers = Math.max(0, parseInt(followers, 10) || 0);
+    if (HAS_SUPABASE) {
+      const { error } = await sb.rpc("admin_update_supporter_meta", {
+        p_password: state.adminPassword,
+        p_supporter_id: supporterId,
+        p_followers: cleanFollowers,
+        p_admin_note: adminNote
+      });
+      if (error) throw error;
+      await fetchAdminDashboard(state.adminPassword);
+      return;
+    }
+    const db = loadLocalDb();
+    const sup = db.supporters.find((s) => s.id === supporterId);
+    if (sup) {
+      sup.followers = cleanFollowers;
+      sup.adminNote = adminNote;
+      saveLocalDb(db);
+    }
+    await fetchAdminDashboard(state.adminPassword);
+  }
+
+  // --- UI Helpers ---
+  function getPublicMissionMap(supporterId) {
+    const map = {};
+    for (const m of state.publicMissions) {
+      if (m.supporterId === supporterId) {
+        map[m.missionNumber] = m;
+      }
+    }
+    return map;
+  }
+
+  function getAdminMissionMap(supporterId) {
+    const map = {};
+    for (const m of state.adminMissions) {
+      if (m.supporterId === supporterId) {
+        map[m.missionNumber] = m;
+      }
+    }
+    return map;
+  }
+
+  function renderSupporterDropdown() {
+    const datalist = el("supporterNameList");
+    datalist.innerHTML = state.supporters
+      .map((s) => `<option value="${escapeHtml(s.name)}">${s.id}. ${escapeHtml(s.category)}</option>`)
+      .join("");
+  }
+
+  function renderMissionRadioList() {
+    const group = el("missionRadioGroup");
+    const map = state.selectedSupporter ? getPublicMissionMap(state.selectedSupporter.id) : {};
+    group.innerHTML = "";
+
+    for (let i = 1; i <= 10; i++) {
+      const m = map[i];
+      const isChecked = state.selectedMissionNumber === i;
+      const badge = m?.isInspected
+        ? `<span class="status-pill inspected">검수완료</span>`
+        : m?.reelsUrl
+          ? `<span class="status-pill submitted">제출됨</span>`
+          : `<span class="status-pill">미제출</span>`;
+
+      const label = document.createElement("label");
+      label.className = `radio-option ${isChecked ? "selected" : ""}`;
+      label.innerHTML = `
+        <span class="radio-option-left">
+          <input type="radio" name="missionNumberRadio" value="${i}" ${isChecked ? "checked" : ""} />
+          <span>미션 ${i}</span>
+        </span>
+        ${state.selectedSupporter ? badge : ""}
+      `;
+      label.querySelector("input").addEventListener("change", () => {
+        state.selectedMissionNumber = i;
+        renderMissionRadioList();
+        syncFormWithSelectedMission();
+      });
+      group.appendChild(label);
+    }
+  }
+
+  function syncFormWithSelectedMission() {
+    const sup = state.selectedSupporter;
+    const mNum = state.selectedMissionNumber;
+    const urlInput = el("missionUrlInput");
+    const hint = el("existingSubmissionHint");
+    const updatedEl = el("formLastUpdated");
+    const openBtn = el("openExistingUrlBtn");
+    const submitBtn = el("submitMissionFormBtn");
+    const radios = document.querySelectorAll('input[name="profileLinkStatus"]');
+
+    if (!sup) {
+      urlInput.value = "";
+      radios.forEach((r) => { r.checked = r.value === "pending"; });
+      hint.textContent = "";
+      updatedEl.textContent = "";
+      openBtn.classList.add("hidden");
+      submitBtn.textContent = "제출하기";
+      return;
+    }
+
+    const m = getPublicMissionMap(sup.id)[mNum];
+    if (m && (m.reelsUrl || m.profileLinkDone)) {
+      urlInput.value = m.reelsUrl || "";
+      radios.forEach((r) => { r.checked = r.value === (m.profileLinkDone ? "done" : "pending"); });
+      hint.textContent = `미션 ${mNum} 기존 제출 내역이 불러와졌습니다. 수정 후 저장할 수 있습니다.`;
+      hint.className = "field-msg success";
+      updatedEl.textContent = m.updatedAt ? `최근 저장: ${formatDate(m.updatedAt)}` : "";
+      if (m.reelsUrl) {
+        openBtn.href = m.reelsUrl;
+        openBtn.classList.remove("hidden");
+      } else {
+        openBtn.classList.add("hidden");
+      }
+      submitBtn.textContent = "수정 저장";
+    } else {
+      urlInput.value = "";
+      radios.forEach((r) => { r.checked = r.value === "pending"; });
+      hint.textContent = `미션 ${mNum}은 아직 미제출 상태입니다.`;
+      hint.className = "field-msg";
+      updatedEl.textContent = "";
+      openBtn.classList.add("hidden");
+      submitBtn.textContent = "제출하기";
+    }
+  }
+
+  function toggleBoardSort(key) {
+    if (state.boardSortKey === key) {
+      if (state.boardSortDir === "asc") state.boardSortDir = "desc";
+      else {
+        state.boardSortKey = "default";
+        state.boardSortDir = "asc";
+      }
+    } else {
+      state.boardSortKey = key;
+      state.boardSortDir = "asc";
+    }
+    renderPublicBoard();
+  }
+
+  function sortIndicator(key) {
+    if (state.boardSortKey !== key) return `<span class="sort-ind" style="opacity:0.35">↕</span>`;
+    return `<span class="sort-ind">${state.boardSortDir === "asc" ? "▲" : "▼"}</span>`;
+  }
+
+  function renderPublicBoard() {
+    const cat = el("boardCategoryFilter").value;
+    const mFilter = el("boardMissionFilter").value;
+    const sFilter = el("boardStatusFilter")?.value || "all";
+    const q = el("boardSearchInput").value.trim().toLowerCase();
+
+    const rows = state.supporters.filter((s) => {
+      if (cat !== "all" && s.category !== cat) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !s.instaId.toLowerCase().includes(q) && String(s.id) !== q) return false;
+      return true;
+    }).map((s) => {
+      const map = getPublicMissionMap(s.id);
+      let doneCnt = 0;
+      for (let i = 1; i <= 10; i++) {
+        if (map[i]?.reelsUrl) doneCnt++;
+      }
+      return { ...s, map, doneCnt };
+    }).filter((s) => {
+      if (sFilter === "all") return true;
+      if (mFilter === "all") {
+        return sFilter === "completed" ? s.doneCnt > 0 : s.doneCnt === 0;
+      }
+      const mNum = Number(mFilter);
+      const isDone = Boolean(s.map[mNum]?.reelsUrl);
+      return sFilter === "completed" ? isDone : !isDone;
+    });
+
+    if (state.boardSortKey !== "default") {
+      const dir = state.boardSortDir === "asc" ? 1 : -1;
+      const key = state.boardSortKey;
+      const mNum = mFilter === "all" ? 0 : Number(mFilter);
+      rows.sort((a, b) => {
+        let va, vb;
+        if (key === "category") { va = a.category; vb = b.category; }
+        else if (key === "name") { va = a.name; vb = b.name; }
+        else if (key === "instaId") { va = a.instaId.toLowerCase(); vb = b.instaId.toLowerCase(); }
+        else if (key === "doneCnt") { return (a.doneCnt - b.doneCnt) * dir || a.id - b.id; }
+        else if (key.startsWith("m_")) {
+          const n = Number(key.slice(2));
+          va = a.map[n]?.reelsUrl ? 1 : 0;
+          vb = b.map[n]?.reelsUrl ? 1 : 0;
+          return (va - vb) * dir || a.id - b.id;
+        }
+        else if (key === "status" && mNum) {
+          va = a.map[mNum]?.reelsUrl ? 1 : 0;
+          vb = b.map[mNum]?.reelsUrl ? 1 : 0;
+          return (va - vb) * dir || a.id - b.id;
+        }
+        else if (key === "profile" && mNum) {
+          va = a.map[mNum]?.profileLinkDone ? 1 : 0;
+          vb = b.map[mNum]?.profileLinkDone ? 1 : 0;
+          return (va - vb) * dir || a.id - b.id;
+        }
+        else if (key === "url" && mNum) {
+          va = a.map[mNum]?.reelsUrl || "";
+          vb = b.map[mNum]?.reelsUrl || "";
+        }
+        if (typeof va === "string" && typeof vb === "string") {
+          return va.localeCompare(vb, "ko") * dir || a.id - b.id;
+        }
+        return a.id - b.id;
+      });
+    }
+
+    const head = el("publicBoardHead");
+    const body = el("publicBoardBody");
+
+    if (mFilter === "all") {
+      head.innerHTML = `
+        <tr>
+          <th class="num-col">번호</th>
+          <th class="sortable-th" data-sort="category">분류${sortIndicator("category")}</th>
+          <th class="sortable-th" data-sort="name">이름${sortIndicator("name")}</th>
+          <th class="sortable-th" data-sort="instaId">인스타 아이디${sortIndicator("instaId")}</th>
+          <th class="center-col sortable-th" data-sort="doneCnt">진행률${sortIndicator("doneCnt")}</th>
+          ${Array.from({ length: 10 }, (_, i) => `<th class="center-col sortable-th" data-sort="m_${i + 1}">M${i + 1}${sortIndicator(`m_${i + 1}`)}</th>`).join("")}
+        </tr>
+      `;
+      body.innerHTML = rows.map((s, idx) => {
+        const cells = [];
+        for (let i = 1; i <= 10; i++) {
+          const m = s.map[i];
+          if (m?.reelsUrl) {
+            cells.push(`<td class="center-col"><a class="ox-badge done" href="${escapeHtml(m.reelsUrl)}" target="_blank" rel="noopener noreferrer" title="미션 ${i} 릴스 보기">O</a></td>`);
+          } else {
+            cells.push(`<td class="center-col"><span class="ox-badge empty">-</span></td>`);
+          }
+        }
+        const catCls = s.category.includes("임산부") ? "cat-badge pregnant" : "cat-badge";
+        return `
+          <tr>
+            <td class="num-col">${idx + 1}</td>
+            <td><span class="${catCls}">${escapeHtml(s.category)}</span></td>
+            <td><strong>${escapeHtml(s.name)}</strong></td>
+            <td><a class="insta-link" href="https://www.instagram.com/${encodeURIComponent(s.instaId)}/" target="_blank" rel="noopener noreferrer">@${escapeHtml(s.instaId)}</a></td>
+            <td class="center-col"><strong>${s.doneCnt} / 10</strong></td>
+            ${cells.join("")}
+          </tr>
+        `;
+      }).join("");
+    } else {
+      const mNum = Number(mFilter);
+      head.innerHTML = `
+        <tr>
+          <th class="num-col">번호</th>
+          <th class="sortable-th" data-sort="category">분류${sortIndicator("category")}</th>
+          <th class="sortable-th" data-sort="name">이름${sortIndicator("name")}</th>
+          <th class="sortable-th" data-sort="instaId">인스타 아이디${sortIndicator("instaId")}</th>
+          <th class="center-col sortable-th" data-sort="status">진행 현황${sortIndicator("status")}</th>
+          <th class="center-col sortable-th" data-sort="profile">프로필/개별 링크${sortIndicator("profile")}</th>
+          <th class="sortable-th" data-sort="url">업로드 URL (미션 ${mNum})${sortIndicator("url")}</th>
+        </tr>
+      `;
+      body.innerHTML = rows.map((s, idx) => {
+        const m = s.map[mNum];
+        const hasUrl = Boolean(m?.reelsUrl);
+        const catCls = s.category.includes("임산부") ? "cat-badge pregnant" : "cat-badge";
+        return `
+          <tr>
+            <td class="num-col">${idx + 1}</td>
+            <td><span class="${catCls}">${escapeHtml(s.category)}</span></td>
+            <td><strong>${escapeHtml(s.name)}</strong></td>
+            <td><a class="insta-link" href="https://www.instagram.com/${encodeURIComponent(s.instaId)}/" target="_blank" rel="noopener noreferrer">@${escapeHtml(s.instaId)}</a></td>
+            <td class="center-col">${hasUrl ? `<span class="ox-badge done">O</span>` : `<span class="ox-badge empty">-</span>`}</td>
+            <td class="center-col">${m?.profileLinkDone ? `<span class="ox-badge done">O</span>` : `<span class="ox-badge empty">-</span>`}</td>
+            <td>${hasUrl ? `<a class="insta-link" href="${escapeHtml(m.reelsUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(m.reelsUrl)}</a>` : `<span class="muted">미제출</span>`}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    head.querySelectorAll("th.sortable-th").forEach((th) => {
+      th.addEventListener("click", () => toggleBoardSort(th.dataset.sort));
+    });
+  }
+
+  // --- Admin Dashboard ---
+  function getMissionDeadline(mNum) {
+    if (mNum < 3) return null;
+    const baseStr = el("m3StartDateInput")?.value || localStorage.getItem(DEADLINE_KEY) || "2026-12-28";
+    const base = new Date(`${baseStr}T00:00:00`);
+    if (Number.isNaN(base.getTime())) return null;
+    // Monday start -> Sunday 23:59:59 (+6 days)
+    const end = new Date(base.getTime() + ((mNum - 3) * 7 + 6) * 86400000);
+    end.setHours(23, 59, 59, 999);
+    return end;
+  }
+
+  function isMissionLate(mNum, missionObj) {
+    if (missionObj?.isLate) return true;
+    if (mNum === 1) return !missionObj?.reelsUrl;
+    if (mNum === 2) return false; // 미션 2 진행 중
+    if (!missionObj?.reelsUrl || !missionObj?.updatedAt) return false;
+    const dl = getMissionDeadline(mNum);
+    if (!dl) return false;
+    return new Date(missionObj.updatedAt).getTime() > dl.getTime();
+  }
+
+  function getViewHighlightInfo(mNum, viewCount, m1ViewCount) {
+    const v = Number(viewCount || 0);
+    const m1 = Number(m1ViewCount || 0);
+    const isTier1 = v >= 1000;
+    const isTier2 = mNum >= 2 && v >= 500 && v > m1;
+    let cls = "";
+    if (isTier1 && isTier2) cls = "hl-both";
+    else if (isTier1) cls = "hl-tier1";
+    else if (isTier2) cls = "hl-tier2";
+    return { cls, isTier1, isTier2 };
+  }
+
+  function renderDropoutManagement() {
+    el("dropoutKpiGrid").innerHTML = `
+      <div class="kpi-card"><span>지원 인원</span><strong>${DROPOUT_SUMMARY.applied}명</strong></div>
+      <div class="kpi-card"><span>카톡 입장</span><strong>${DROPOUT_SUMMARY.kakaoJoined}명</strong></div>
+      <div class="kpi-card"><span>현재 진행 인원</span><strong>${DROPOUT_SUMMARY.activeNow}명</strong></div>
+      <div class="kpi-card"><span>이탈 인원 (카톡 입장 기준)</span><strong style="color:var(--danger)">${DROPOUT_SUMMARY.droppedOut}명</strong></div>
+    `;
+
+    const missionCounts = Array(11).fill(0);
+    for (const m of state.adminMissions) {
+      if (m.reelsUrl && m.missionNumber >= 1 && m.missionNumber <= 10) {
+        missionCounts[m.missionNumber]++;
+      }
+    }
+    const compStrip = el("dropoutMissionCompletions");
+    compStrip.innerHTML = Array.from({ length: 10 }, (_, idx) => {
+      const n = idx + 1;
+      return `
+        <button type="button" class="m-total-box clickable" data-jump-mission="${n}" title="미션 ${n} 전체 진행 현황 보기">
+          <span>미션 ${n} 완료</span>
+          <strong>${missionCounts[n]}명</strong>
+        </button>
+      `;
+    }).join("");
+    compStrip.querySelectorAll("[data-jump-mission]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mNum = btn.dataset.jumpMission;
+        document.querySelectorAll(".admin-subtab-btn").forEach((b) => b.classList.toggle("active", b.dataset.adminSub === "public-board"));
+        el("admin-sub-performance").classList.add("hidden");
+        el("admin-sub-dropouts").classList.add("hidden");
+        el("admin-sub-public-board").classList.remove("hidden");
+        el("boardMissionFilter").value = mNum;
+        renderPublicBoard();
+      });
+    });
+    const maxVal = Math.max(1, ...DROPOUT_SUMMARY.byStage.map((d) => d.count));
+    el("dropoutChart").innerHTML = DROPOUT_SUMMARY.byStage.map((d) => {
+      const pct = Math.round((d.count / maxVal) * 100);
+      return `
+        <div class="dropout-bar-col">
+          <span class="dropout-bar-val">${d.count}명</span>
+          <div class="dropout-bar-track">
+            <div class="dropout-bar-fill" style="height:${pct}%"></div>
+          </div>
+          <span class="dropout-bar-lbl">${d.label}</span>
+        </div>
+      `;
+    }).join("");
+    el("dropoutReasonsList").innerHTML = DROPOUT_SUMMARY.reasons.map((r) => `
+      <div class="reason-card">
+        <h4><span>[${escapeHtml(r.stage)}] ${escapeHtml(r.title)}</span><span>${escapeHtml(r.count)}</span></h4>
+        <p>${escapeHtml(r.desc)}</p>
+      </div>
+    `).join("");
+  }
+
+  function renderAdminDashboard() {
+    if (!state.adminPassword) return;
+    renderDropoutManagement();
+    const supporters = state.adminSupporters;
+    const missions = state.adminMissions;
+
+    let totalSubmissions = 0;
+    let totalViews = 0;
+    let totalInspected = 0;
+    const missionViewTotals = Array(11).fill(0);
+
+    for (const m of missions) {
+      if (m.reelsUrl) totalSubmissions++;
+      if (m.isInspected) totalInspected++;
+      const v = Number(m.viewCount || 0);
+      totalViews += v;
+      if (m.missionNumber >= 1 && m.missionNumber <= 10) {
+        missionViewTotals[m.missionNumber] += v;
+      }
+    }
+
+    el("adminKpiGrid").innerHTML = `
+      <div class="kpi-card"><span>전체 서포터즈</span><strong>${supporters.length}명</strong></div>
+      <div class="kpi-card"><span>총 미션 제출 건수</span><strong>${formatNumber(totalSubmissions)}건</strong></div>
+      <div class="kpi-card"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
+      <div class="kpi-card"><span>검수 완료 건수</span><strong>${formatNumber(totalInspected)}건</strong></div>
+    `;
+
+    el("missionTotalsStrip").innerHTML = Array.from({ length: 10 }, (_, idx) => {
+      const n = idx + 1;
+      return `<div class="m-total-box"><span>미션 ${n}</span><strong>${formatNumber(missionViewTotals[n])}</strong></div>`;
+    }).join("");
+
+    const mode = el("adminViewMode").value;
+    el("adminMissionSelect").classList.toggle("hidden", mode !== "inspect");
+
+    const cat = el("adminCategoryFilter").value;
+    const sort = el("adminSortSelect").value;
+    const q = el("adminSearchInput").value.trim().toLowerCase();
+
+    const enriched = supporters.map((s) => {
+      const map = getAdminMissionMap(s.id);
+      const m1Views = Number(map[1]?.viewCount || 0);
+      const m1Missing = !map[1]?.reelsUrl;
+      let sViews = 0;
+      let sLikes = 0;
+      let sComments = 0;
+      let sDone = 0;
+      let lateCount = 0;
+      let hasTier1 = false;
+      let hasTier2 = false;
+      for (let i = 1; i <= 10; i++) {
+        if (map[i]?.reelsUrl) sDone++;
+        if (isMissionLate(i, map[i])) lateCount++;
+        const v = Number(map[i]?.viewCount || 0);
+        sViews += v;
+        sLikes += Number(map[i]?.likeCount || 0);
+        sComments += Number(map[i]?.commentCount || 0);
+        const hl = getViewHighlightInfo(i, v, m1Views);
+        if (hl.isTier1) hasTier1 = true;
+        if (hl.isTier2) hasTier2 = true;
+      }
+      return { ...s, map, m1Views, m1Missing, totalViews: sViews, totalLikes: sLikes, totalComments: sComments, completedCount: sDone, lateCount, hasTier1, hasTier2, awardTag: "" };
+    });
+
+    // 최우수(1명) / 우수(5명) 유력 후보 산정: 미션 5 이상 진행 시에만 표시 (지각 0회 & M1 누락 없음 & 조회수 높은 순)
+    const maxActiveMission = enriched.reduce((mx, s) => {
+      for (let i = 10; i >= 1; i--) if (s.map[i]?.reelsUrl && i > mx) return i;
+      return mx;
+    }, 1);
+    if (maxActiveMission >= 5) {
+      const eligible = enriched
+        .filter((s) => s.lateCount === 0 && !s.m1Missing && s.name !== "박수지" && s.totalViews > 0)
+        .sort((a, b) => b.completedCount - a.completedCount || b.totalViews - a.totalViews);
+      eligible.forEach((s, idx) => {
+        if (idx === 0) s.awardTag = `<span class="hl-tag top-best">🏆 최우수 유력</span>`;
+        else if (idx <= 5) s.awardTag = `<span class="hl-tag top-good">⭐ 우수 유력</span>`;
+      });
+    }
+
+    const filtered = enriched.filter((s) => {
+      if (cat !== "all" && s.category !== cat) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !s.instaId.toLowerCase().includes(q) && String(s.id) !== q) return false;
+      return true;
+    });
+
+    if (sort === "views_desc") {
+      filtered.sort((a, b) => b.totalViews - a.totalViews || a.id - b.id);
+    } else if (sort === "completed_desc") {
+      filtered.sort((a, b) => b.completedCount - a.completedCount || a.id - b.id);
+    } else {
+      filtered.sort((a, b) => a.id - b.id);
+    }
+
+    const head = el("adminTableHead");
+    const body = el("adminTableBody");
+
+    if (mode === "summary") {
+      head.innerHTML = `
+        <tr>
+          <th class="num-col">번호</th>
+          <th>분류</th>
+          <th>이름</th>
+          <th>인스타 아이디</th>
+          <th class="center-col">팔로워</th>
+          <th class="center-col">제출</th>
+          <th class="center-col">총 조회수</th>
+          <th class="center-col">평균 조회수</th>
+          <th class="center-col">총 좋아요</th>
+          <th class="center-col">총 댓글</th>
+          <th>비고</th>
+        </tr>
+      `;
+      body.innerHTML = filtered.map((s) => {
+        const avg = s.completedCount > 0 ? Math.round(s.totalViews / s.completedCount) : 0;
+        const lateTag = s.m1Missing ? `<span class="hl-tag late">M1 미제출</span>` : (s.lateCount > 0 ? `<span class="hl-tag late">지각 ${s.lateCount}회</span>` : "");
+        const tags = `${s.awardTag}${s.hasTier1 ? `<span class="hl-tag tier1">1,000+</span>` : ""}${s.hasTier2 ? `<span class="hl-tag tier2">M1↑</span>` : ""}${lateTag}`;
+        return `
+          <tr class="${s.m1Missing ? "row-late-gray" : ""}">
+            <td class="num-col">${s.id}</td>
+            <td>${escapeHtml(s.category)}</td>
+            <td><strong>${escapeHtml(s.name)}</strong>${tags}</td>
+            <td><a class="insta-link" href="https://www.instagram.com/${encodeURIComponent(s.instaId)}/" target="_blank" rel="noopener noreferrer">@${escapeHtml(s.instaId)}</a></td>
+            <td class="center-col"><input class="view-input admin-follower-input" type="number" min="0" data-sid="${s.id}" value="${s.followers || 0}" /></td>
+            <td class="center-col"><strong>${s.completedCount} / 10</strong></td>
+            <td class="center-col total-views-cell">${formatNumber(s.totalViews)}</td>
+            <td class="center-col">${formatNumber(avg)}</td>
+            <td class="center-col">${formatNumber(s.totalLikes)}</td>
+            <td class="center-col">${formatNumber(s.totalComments)}</td>
+            <td><input class="note-input admin-note-input" type="text" data-sid="${s.id}" value="${escapeHtml(s.adminNote)}" placeholder="비고" /></td>
+          </tr>
+        `;
+      }).join("");
+    } else if (mode === "matrix") {
+      head.innerHTML = `
+        <tr>
+          <th class="num-col">번호</th>
+          <th>이름</th>
+          <th class="center-col">총 조회수</th>
+          <th class="center-col">평균 조회수</th>
+          ${Array.from({ length: 10 }, (_, i) => `<th class="center-col">M${i + 1} 조회수</th>`).join("")}
+          <th class="center-col">팔로워</th>
+          <th>비고</th>
+        </tr>
+      `;
+      body.innerHTML = filtered.map((s) => {
+        const avg = s.completedCount > 0 ? Math.round(s.totalViews / s.completedCount) : 0;
+        const viewCells = Array.from({ length: 10 }, (_, idx) => {
+          const mNum = idx + 1;
+          const m = s.map[mNum];
+          const v = m?.viewCount ?? 0;
+          const hasUrl = Boolean(m?.reelsUrl);
+          const hl = getViewHighlightInfo(mNum, v, s.m1Views);
+          return `
+            <td class="center-col">
+              <input class="view-input admin-view-input ${hl.cls}" type="number" min="0"
+                data-sid="${s.id}" data-m="${mNum}" value="${v}"
+                title="${hasUrl ? escapeHtml(m.reelsUrl) : '미제출'}" />
+            </td>
+          `;
+        }).join("");
+        return `
+          <tr class="${s.m1Missing ? "row-late-gray" : ""}">
+            <td class="num-col">${s.id}</td>
+            <td><strong>${escapeHtml(s.name)}</strong>${s.awardTag}</td>
+            <td class="center-col total-views-cell">${formatNumber(s.totalViews)}</td>
+            <td class="center-col">${formatNumber(avg)}</td>
+            ${viewCells}
+            <td class="center-col"><input class="view-input admin-follower-input" type="number" min="0" data-sid="${s.id}" value="${s.followers || 0}" /></td>
+            <td><input class="note-input admin-note-input" type="text" data-sid="${s.id}" value="${escapeHtml(s.adminNote)}" placeholder="비고" /></td>
+          </tr>
+        `;
+      }).join("");
+    } else {
+      const mNum = Number(el("adminMissionSelect").value);
+      head.innerHTML = `
+        <tr>
+          <th class="num-col">번호</th>
+          <th>이름</th>
+          <th>인스타 아이디</th>
+          <th class="center-col">팔로워</th>
+          <th>업로드 URL (미션 ${mNum})</th>
+          <th class="center-col">지각</th>
+          <th class="center-col">검수</th>
+          <th>조회수</th>
+          <th>좋아요</th>
+          <th>댓글</th>
+          <th class="center-col">총 조회수</th>
+        </tr>
+      `;
+      body.innerHTML = filtered.map((s) => {
+        const m = s.map[mNum] || { reelsUrl: "", isInspected: false, isLate: false, viewCount: 0, likeCount: 0, commentCount: 0 };
+        const hl = getViewHighlightInfo(mNum, m.viewCount || 0, s.m1Views);
+        const late = isMissionLate(mNum, m);
+        return `
+          <tr class="${late ? "row-late-gray" : ""}">
+            <td class="num-col">${s.id}</td>
+            <td><strong>${escapeHtml(s.name)}</strong></td>
+            <td>@${escapeHtml(s.instaId)}</td>
+            <td class="center-col">${formatNumber(s.followers || 0)}</td>
+            <td>${m.reelsUrl ? `<a class="insta-link" href="${escapeHtml(m.reelsUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(m.reelsUrl)}</a>` : `<span class="muted">미제출</span>`}</td>
+            <td class="center-col"><input class="admin-late-cb" type="checkbox" data-sid="${s.id}" data-m="${mNum}" ${late ? "checked" : ""} /></td>
+            <td class="center-col"><input class="admin-inspect-cb" type="checkbox" data-sid="${s.id}" data-m="${mNum}" ${m.isInspected ? "checked" : ""} /></td>
+            <td><input class="view-input admin-view-input ${hl.cls}" type="number" min="0" data-sid="${s.id}" data-m="${mNum}" value="${m.viewCount || 0}" /></td>
+            <td><input class="view-input admin-like-input" type="number" min="0" data-sid="${s.id}" data-m="${mNum}" value="${m.likeCount || 0}" /></td>
+            <td><input class="view-input admin-comment-input" type="number" min="0" data-sid="${s.id}" data-m="${mNum}" value="${m.commentCount || 0}" /></td>
+            <td class="center-col total-views-cell">${formatNumber(s.totalViews)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Bind inline edits
+    body.querySelectorAll(".admin-view-input, .admin-like-input, .admin-comment-input").forEach((inp) => {
+      inp.addEventListener("change", async () => {
+        const sid = Number(inp.dataset.sid);
+        const mNum = Number(inp.dataset.m);
+        const row = inp.closest("tr");
+        const m = getAdminMissionMap(sid)[mNum] || {};
+        const vVal = row.querySelector(`.admin-view-input[data-m="${mNum}"]`)?.value ?? m.viewCount ?? 0;
+        const lVal = row.querySelector(`.admin-like-input[data-m="${mNum}"]`)?.value ?? m.likeCount ?? 0;
+        const cVal = row.querySelector(`.admin-comment-input[data-m="${mNum}"]`)?.value ?? m.commentCount ?? 0;
+        try {
+          await updateAdminMissionMetrics(sid, mNum, vVal, lVal, cVal, m.isInspected ?? false);
+          renderAdminDashboard();
+          showToast("수치가 저장되었습니다.");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
+
+    body.querySelectorAll(".admin-inspect-cb").forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        const sid = Number(cb.dataset.sid);
+        const mNum = Number(cb.dataset.m);
+        const m = getAdminMissionMap(sid)[mNum] || {};
+        try {
+          await updateAdminMissionMetrics(sid, mNum, m.viewCount ?? 0, m.likeCount ?? 0, m.commentCount ?? 0, cb.checked);
+          renderAdminDashboard();
+          showToast("검수 상태가 변경되었습니다.");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
+
+    body.querySelectorAll(".admin-late-cb").forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        const sid = Number(cb.dataset.sid);
+        const mNum = Number(cb.dataset.m);
+        const db = loadLocalDb();
+        const idx = db.missions.findIndex((m) => m.supporterId === sid && m.missionNumber === mNum);
+        if (idx >= 0) {
+          db.missions[idx].isLate = cb.checked;
+        } else {
+          db.missions.push({ supporterId: sid, missionNumber: mNum, reelsUrl: "", profileLinkDone: false, isInspected: false, isLate: cb.checked, viewCount: 0, likeCount: 0, commentCount: 0, updatedAt: new Date().toISOString() });
+        }
+        saveLocalDb(db);
+        await fetchAdminDashboard(state.adminPassword);
+        renderAdminDashboard();
+        showToast("지각 여부가 저장되었습니다.");
+      });
+    });
+
+    body.querySelectorAll(".admin-follower-input, .admin-note-input").forEach((inp) => {
+      inp.addEventListener("change", async () => {
+        const sid = Number(inp.dataset.sid);
+        const row = inp.closest("tr");
+        const sup = state.adminSupporters.find((s) => s.id === sid) || {};
+        const followersVal = row.querySelector(".admin-follower-input")?.value ?? sup.followers ?? 0;
+        const noteVal = row.querySelector(".admin-note-input")?.value ?? sup.adminNote ?? "";
+        try {
+          await updateAdminSupporterMeta(sid, followersVal, noteVal);
+          renderAdminDashboard();
+          showToast("서포터즈 정보가 저장되었습니다.");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
+  }
+
+  function exportAdminCsv() {
+    const headers = [
+      "번호", "분류", "이름", "인스타 아이디", "팔로워",
+      ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_URL`),
+      ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_조회수`),
+      ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_좋아요`),
+      ...Array.from({ length: 10 }, (_, i) => `미션${i + 1}_댓글`),
+      "총 조회수", "총 좋아요", "총 댓글", "비고"
+    ];
+    const lines = [headers.join(",")];
+    for (const s of state.adminSupporters) {
+      const map = getAdminMissionMap(s.id);
+      let totalV = 0, totalL = 0, totalC = 0;
+      const urls = [], views = [], likes = [], comments = [];
+      for (let i = 1; i <= 10; i++) {
+        const m = map[i];
+        urls.push(m?.reelsUrl || "");
+        const v = Number(m?.viewCount || 0);
+        const l = Number(m?.likeCount || 0);
+        const c = Number(m?.commentCount || 0);
+        views.push(v); likes.push(l); comments.push(c);
+        totalV += v; totalL += l; totalC += c;
+      }
+      const row = [s.id, s.category, s.name, s.instaId, s.followers || 0, ...urls, ...views, ...likes, ...comments, totalV, totalL, totalC, s.adminNote || ""]
+        .map((cell) => `"${String(cell).replace(/"/g, '""')}"`);
+      lines.push(row.join(","));
+    }
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `프리솔라_서포터즈7기_성과리포트_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function parseBulkViews(text) {
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const matches = [];
+    for (const line of lines) {
+      const parts = line.split(/[\t,]+/).map((p) => p.trim());
+      if (parts.length < 2) continue;
+      const key = normalizeInsta(parts[0]);
+      const views = parseInt(parts[1].replace(/,/g, ""), 10);
+      if (Number.isNaN(views)) continue;
+      const sup = state.adminSupporters.find((s) =>
+        normalizeInsta(s.instaId) === key || s.name.trim() === parts[0].trim()
+      );
+      if (sup) matches.push({ supporter: sup, views: Math.max(0, views) });
+    }
+    return matches;
+  }
+
+  // --- Navigation & Events ---
+  function switchTab(tabName) {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+  }
+
+  function bindPublicEvents() {
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    el("supporterNameInput").addEventListener("input", (e) => {
+      const nameVal = e.target.value.trim();
+      const matched = state.supporters.find((s) => s.name === nameVal);
+      const msg = el("nameMatchMsg");
+      if (matched) {
+        state.selectedSupporter = matched;
+        msg.textContent = `${matched.id}번 · ${matched.category} 확인됨`;
+        msg.className = "field-msg success";
+      } else {
+        state.selectedSupporter = null;
+        msg.textContent = nameVal ? "명단에 없는 성함입니다. 정확한 본명을 입력해 주세요." : "";
+        msg.className = nameVal ? "field-msg error" : "field-msg";
+      }
+      renderMissionRadioList();
+      syncFormWithSelectedMission();
+    });
+
+    el("submitMissionFormBtn").addEventListener("click", async () => {
+      if (!state.selectedSupporter) {
+        showToast("먼저 성함(본명)을 입력하거나 선택해 주세요.", true);
+        el("supporterNameInput").focus();
+        return;
+      }
+      const mNum = state.selectedMissionNumber;
+      const urlVal = el("missionUrlInput").value;
+      const profVal = document.querySelector('input[name="profileLinkStatus"]:checked')?.value === "done";
+      const btn = el("submitMissionFormBtn");
+      btn.disabled = true;
+      try {
+        await saveSupporterMission(state.selectedSupporter.id, mNum, urlVal, profVal);
+        renderMissionRadioList();
+        syncFormWithSelectedMission();
+        renderPublicBoard();
+        showToast(`${state.selectedSupporter.name}님 미션 ${mNum}이 저장되었습니다.`);
+      } catch (err) {
+        showToast(err.message || "저장 중 오류가 발생했습니다.", true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    ["boardCategoryFilter", "boardMissionFilter", "boardStatusFilter"].forEach((id) => el(id)?.addEventListener("change", renderPublicBoard));
+    el("boardSearchInput").addEventListener("input", renderPublicBoard);
+  }
+
+  function bindAdminEvents() {
+    el("submitAdminLoginBtn").addEventListener("click", async () => {
+      const pw = el("adminPasswordInput").value;
+      try {
+        await fetchAdminDashboard(pw);
+        state.adminPassword = pw;
+        el("adminAuthGate").classList.add("hidden");
+        el("tab-admin").classList.remove("hidden");
+        el("adminLogoutBtn").classList.remove("hidden");
+        await fetchPublicBoard();
+        renderPublicBoard();
+        renderAdminDashboard();
+        showToast("담당자 대시보드에 로그인했습니다.");
+      } catch (err) {
+        el("adminLoginMsg").textContent = err.message || "로그인 실패";
+      }
+    });
+
+    el("adminPasswordInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") el("submitAdminLoginBtn").click();
+    });
+
+    el("adminLogoutBtn").addEventListener("click", () => {
+      state.adminPassword = "";
+      state.adminSupporters = [];
+      state.adminMissions = [];
+      el("tab-admin").classList.add("hidden");
+      el("adminLogoutBtn").classList.add("hidden");
+      el("adminAuthGate").classList.remove("hidden");
+      el("adminPasswordInput").value = "";
+      el("adminLoginMsg").textContent = "";
+      showToast("담당자 로그아웃되었습니다.");
+    });
+
+    ["adminViewMode", "adminMissionSelect", "adminCategoryFilter", "adminSortSelect"].forEach((id) =>
+      el(id).addEventListener("change", renderAdminDashboard)
+    );
+    document.querySelectorAll(".admin-subtab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.adminSub;
+        document.querySelectorAll(".admin-subtab-btn").forEach((b) => b.classList.toggle("active", b.dataset.adminSub === target));
+        el("admin-sub-performance").classList.toggle("hidden", target !== "performance");
+        el("admin-sub-dropouts").classList.toggle("hidden", target !== "dropouts");
+        el("admin-sub-public-board").classList.toggle("hidden", target !== "public-board");
+      });
+    });
+    ["boardCategoryFilter", "boardMissionFilter", "boardStatusFilter"].forEach((id) => el(id)?.addEventListener("change", renderPublicBoard));
+    el("boardSearchInput")?.addEventListener("input", renderPublicBoard);
+    const savedM3Start = localStorage.getItem(DEADLINE_KEY);
+    if (savedM3Start) el("m3StartDateInput").value = savedM3Start;
+    el("m3StartDateInput").addEventListener("change", (e) => {
+      localStorage.setItem(DEADLINE_KEY, e.target.value);
+      renderAdminDashboard();
+    });
+    el("adminSearchInput").addEventListener("input", renderAdminDashboard);
+    el("exportCsvBtn").addEventListener("click", exportAdminCsv);
+
+    // Bulk views modal
+    el("openBulkViewsBtn").addEventListener("click", () => {
+      el("bulkTextarea").value = "";
+      el("bulkPreviewMsg").textContent = "";
+      el("bulkViewsModal").classList.remove("hidden");
+    });
+    el("cancelBulkBtn").addEventListener("click", () => el("bulkViewsModal").classList.add("hidden"));
+    el("bulkTextarea").addEventListener("input", () => {
+      const matched = parseBulkViews(el("bulkTextarea").value);
+      el("bulkPreviewMsg").textContent = matched.length > 0 ? `${matched.length}명 매칭 확인됨` : "";
+      el("bulkPreviewMsg").className = "field-msg success";
+    });
+    el("applyBulkBtn").addEventListener("click", async () => {
+      const mNum = Number(el("bulkMissionSelect").value);
+      const matched = parseBulkViews(el("bulkTextarea").value);
+      if (matched.length === 0) {
+        showToast("매칭되는 데이터가 없습니다. 형식을 확인해 주세요.", true);
+        return;
+      }
+      el("applyBulkBtn").disabled = true;
+      try {
+        for (const item of matched) {
+          const existing = getAdminMissionMap(item.supporter.id)[mNum] || {};
+          await updateAdminMissionMetrics(item.supporter.id, mNum, item.views, existing.likeCount ?? 0, existing.commentCount ?? 0, existing.isInspected ?? false);
+        }
+        el("bulkViewsModal").classList.add("hidden");
+        renderAdminDashboard();
+        showToast(`미션 ${mNum} 조회수 ${matched.length}건이 일괄 반영되었습니다.`);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        el("applyBulkBtn").disabled = false;
+      }
+    });
+  }
+
+  async function init() {
+    const isAdminPage = Boolean(el("adminDashboardRoot"));
+    el("modeBadge").textContent = HAS_SUPABASE ? "실시간 DB 연동" : (isAdminPage ? "로컬 미리보기 모드" : "서포터즈 7기 포털");
+    applyBrandingFromStorage();
+
+    if (isAdminPage) {
+      bindAdminEvents();
+      el("adminPasswordInput")?.focus();
+      return;
+    }
+
+    bindPublicEvents();
+    try {
+      await fetchPublicBoard();
+      renderSupporterDropdown();
+      renderMissionRadioList();
+      syncFormWithSelectedMission();
+      renderPublicBoard();
+    } catch (err) {
+      showToast("데이터를 불러오는 중 오류가 발생했습니다.", true);
+      console.error(err);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();
