@@ -1080,7 +1080,9 @@ th.sortable-th:hover {
 
 /* Funnel Strip (Dropout Management) */
 .funnel-wrap {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .funnel-bar {
@@ -1137,20 +1139,20 @@ th.sortable-th:hover {
   color: var(--brand-brown-dark);
 }
 
-/* Enhanced Dropout Chart with Horizontal Reference Lines */
+/* Enhanced Dropout Chart with Pixel-Aligned Reference Lines */
 .dropout-chart-shell {
   position: relative;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 26px 18px 16px 42px;
+  padding: 40px 20px 18px 46px;
 }
 
 .dropout-gridlines {
   position: absolute;
-  top: 26px;
-  left: 42px;
-  right: 18px;
+  top: 40px;
+  left: 46px;
+  right: 20px;
   height: 160px;
   display: flex;
   flex-direction: column;
@@ -1165,18 +1167,18 @@ th.sortable-th:hover {
 }
 
 .dropout-gridline:last-child {
-  border-top: 1px solid #C9C0AC;
+  border-top: 1px solid #C4B9A3;
 }
 
 .dropout-gridline span {
   position: absolute;
-  left: -30px;
+  left: -32px;
   top: -8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-  width: 22px;
+  width: 24px;
   text-align: right;
 }
 
@@ -1186,47 +1188,48 @@ th.sortable-th:hover {
   display: grid;
   grid-template-columns: repeat(11, 1fr);
   gap: 10px;
-  align-items: end;
+  align-items: start;
 }
 
 .dropout-bar-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .dropout-bar-track {
   width: 100%;
-  max-width: 42px;
+  max-width: 40px;
   height: 160px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
   position: relative;
 }
 
 .dropout-bar-val {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   font-size: 12px;
   font-weight: 800;
   color: var(--brand-brown-dark);
-  margin-bottom: 5px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .dropout-bar-val.is-zero {
-  color: #B4AA99;
+  color: #ADA392;
   font-weight: 600;
 }
 
 .dropout-bar-fill {
-  width: 100%;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   border-radius: 7px 7px 2px 2px;
   background: linear-gradient(180deg, #E06D1B 0%, #5C4028 100%);
-  box-shadow: 0 2px 6px rgba(92, 64, 40, 0.14);
+  box-shadow: 0 2px 8px rgba(92, 64, 40, 0.16);
   transition: height 320ms var(--ease-out), transform 150ms var(--ease-out);
-  min-height: 0;
 }
 
 .dropout-bar-col:hover .dropout-bar-fill {
@@ -1234,10 +1237,13 @@ th.sortable-th:hover {
 }
 
 .dropout-bar-zero {
-  width: 100%;
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  bottom: 0;
   height: 3px;
   border-radius: 999px;
-  background: #DDD6C6;
+  background: #D6CEBE;
 }
 
 .dropout-bar-lbl {
@@ -1381,17 +1387,18 @@ th.sortable-th:hover {
 /* Mobile polish */
 @media (max-width: 780px) {
   .dropout-chart-shell {
-    padding: 22px 12px 14px 12px;
+    padding: 34px 14px 16px 14px;
   }
   .dropout-gridlines {
     display: none;
   }
   .dropout-chart {
     grid-template-columns: repeat(6, 1fr);
-    gap: 8px;
+    gap: 14px 8px;
   }
   .dropout-bar-track {
-    height: 110px;
+    height: 104px;
+    border-bottom: 1px solid #C9C0AC;
   }
 }
 
@@ -1402,31 +1409,53 @@ th.sortable-th:hover {
   .topbar-inner {
     flex-wrap: wrap;
     padding: 10px 14px;
+    gap: 8px;
   }
   .brand-logo {
-    height: 28px;
+    height: 27px;
+  }
+  .brand-badge {
+    font-size: 11.5px;
+    padding: 3px 9px;
+  }
+  .mode-pill {
+    font-size: 11.5px;
+    padding: 4px 10px;
   }
   .card {
-    padding: 18px 16px;
+    padding: 18px 15px;
+    margin-bottom: 16px;
   }
   .form-step-card {
-    padding: 20px 18px;
+    padding: 20px 16px;
   }
   .hero-meta {
-    padding: 16px 18px;
+    padding: 16px 16px;
   }
   .hero-meta h1 {
     font-size: 20px;
   }
-  .tabs, .admin-subtabs {
-    display: flex;
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
+  }
+  .admin-subtabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     width: 100%;
   }
   .tab-btn, .admin-subtab-btn {
-    flex: 1;
     text-align: center;
-    padding: 9px 10px;
-    font-size: 13px;
+    padding: 9px 6px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .admin-actions {
+    width: 100%;
+  }
+  .admin-actions .btn {
+    flex: 1;
   }
   .toolbar-left, .toolbar-right {
     width: 100%;
@@ -1437,16 +1466,24 @@ th.sortable-th:hover {
   }
   .mission-totals-strip {
     grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .funnel-legend {
+    flex-direction: column;
+    gap: 7px;
   }
   .dropout-chart {
     grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
+    gap: 18px 8px;
+  }
+  .dropout-bar-track {
+    height: 92px;
   }
   .kpi-card {
-    padding: 16px;
+    padding: 15px 14px;
   }
   .kpi-card strong {
-    font-size: 23px;
+    font-size: 22px;
   }
   .table-wrap {
     -webkit-overflow-scrolling: touch;
