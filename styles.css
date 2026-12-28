@@ -609,6 +609,30 @@ input:focus, select:focus, textarea:focus {
   min-width: 172px;
 }
 
+.board-stats-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  min-height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--brand-brown-dark);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.board-stats-pill .stat-done {
+  color: var(--success-text);
+}
+
+.board-stats-pill .stat-miss {
+  color: var(--text-muted);
+}
+
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
