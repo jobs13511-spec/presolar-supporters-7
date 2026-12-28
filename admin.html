@@ -6,7 +6,7 @@
   <title>프리솔라 서포터즈 7기 | 담당자 대시보드</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="styles.css?v=20261224e" />
+  <link rel="stylesheet" href="styles.css?v=20261228b" />
 </head>
 <body>
   <header class="topbar">
@@ -73,7 +73,13 @@
                 <option value="inspect">미션별 상세 (조회수·좋아요·댓글·지각)</option>
                 <option value="matrix">전체 M1~M10 조회수 매트릭스</option>
               </select>
-              <select id="adminMissionSelect" class="hidden">
+              <select id="adminCategoryFilter">
+                <option value="all">전체 분류</option>
+                <option value="임신 준비 세트">임신 준비 세트</option>
+                <option value="임산부 / 수유부 세트">임산부 / 수유부 세트</option>
+              </select>
+              <select id="adminMissionFilter">
+                <option value="all">전체 미션</option>
                 <option value="1">미션 1</option>
                 <option value="2">미션 2</option>
                 <option value="3">미션 3</option>
@@ -85,14 +91,9 @@
                 <option value="9">미션 9</option>
                 <option value="10">미션 10</option>
               </select>
-              <select id="adminCategoryFilter">
-                <option value="all">전체 분류</option>
-                <option value="임신 준비 세트">임신 준비 세트</option>
-                <option value="임산부 / 수유부 세트">임산부 / 수유부 세트</option>
-              </select>
               <select id="adminSortSelect">
                 <option value="id">번호순 (1~81)</option>
-                <option value="views_desc">총 조회수 높은순</option>
+                <option value="views_desc">조회수 높은순</option>
                 <option value="conversion_desc">구매 전환 높은순</option>
                 <option value="completed_desc">제출 많은순</option>
               </select>
@@ -191,6 +192,7 @@
                 <option value="completed">완료자만 보기</option>
                 <option value="incomplete">미완료자만 보기</option>
               </select>
+              <span id="boardMissionStats" class="board-stats-pill"></span>
             </div>
             <div class="toolbar-right">
               <input id="boardSearchInput" type="search" placeholder="이름 또는 인스타 아이디 검색" />
@@ -297,7 +299,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=20261224e"></script>
-  <script src="app.js?v=20261224e"></script>
+  <script src="config.js?v=20261228b"></script>
+  <script src="app.js?v=20261228b"></script>
 </body>
 </html>
