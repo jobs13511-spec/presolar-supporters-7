@@ -17,6 +17,9 @@
     adminSupporters: [],
     adminMissions: [],
     adminConversions: [],
+    adminUtmRows: [],
+    adminUtmFirst: null,
+    adminUtmLast: null,
     adminDropouts: null
   };
 
@@ -254,6 +257,9 @@
       state.adminSupporters = data.supporters || [];
       state.adminMissions = data.missions || [];
       state.adminConversions = data.conversions || [];
+      state.adminUtmRows = data.utmRows || [];
+      state.adminUtmFirst = data.utmFirst || null;
+      state.adminUtmLast = data.utmLast || null;
       state.adminDropouts = data.dropouts || null;
       return;
     }
@@ -320,6 +326,23 @@
     });
     if (error) throw error;
     await fetchAdminDashboard(state.adminPassword);
+  }
+
+  async function importAdminUtmRows(rows) {
+    const { data, error } = await sb.rpc("admin_import_utm", {
+      p_password: state.adminPassword,
+      p_rows: rows
+    });
+    if (error) throw error;
+    await fetchAdminDashboard(state.adminPassword);
+    return data;
+  }
+
+  function switchAdminSubtab(target) {
+    document.querySelectorAll(".admin-subtab-btn").forEach((b) => b.classList.toggle("active", b.dataset.adminSub === target));
+    ["utm", "performance", "dropouts", "public-board"].forEach((name) => {
+      el(`admin-sub-${name}`)?.classList.toggle("hidden", name !== target);
+    });
   }
 
   function renderConversionModal() {
@@ -755,10 +778,7 @@
     compStrip.querySelectorAll("[data-jump-mission]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mNum = btn.dataset.jumpMission;
-        document.querySelectorAll(".admin-subtab-btn").forEach((b) => b.classList.toggle("active", b.dataset.adminSub === "public-board"));
-        el("admin-sub-performance").classList.add("hidden");
-        el("admin-sub-dropouts").classList.add("hidden");
-        el("admin-sub-public-board").classList.remove("hidden");
+        switchAdminSubtab("public-board");
         el("boardMissionFilter").value = mNum;
         renderPublicBoard();
       });
@@ -802,45 +822,111 @@
     `).join("");
   }
 
-  function renderAdminDashboard() {
-    if (!state.adminPassword) return;
-    renderDropoutManagement();
+  function getAdminUtmMap(supporterId) {
+    const map = {};
+    for (const u of state.adminUtmRows) {
+      if (Number(u.supporterId) === Number(supporterId)) {
+        map[u.missionNumber] = u;
+      }
+    }
+    return map;
+  }
+
+  function formatCtr(visits, views) {
+    const v = Number(visits || 0);
+    const vw = Number(views || 0);
+    if (vw <= 0) return { text: "-", val: -1, cls: "" };
+    const pct = (v / vw) * 100;
+    const cls = pct >= 1.0 ? "high" : pct >= 0.3 ? "mid" : "";
+    return { text: `${pct.toFixed(2)}%`, val: pct, cls };
+  }
+
+  function parseStatDate(rawVal) {
+    if (rawVal == null || rawVal === "") return "";
+    if (typeof rawVal === "number" && window.XLSX?.SSF?.parse_date_code) {
+      const parsed = window.XLSX.SSF.parse_date_code(rawVal);
+      if (parsed && parsed.y && parsed.m && parsed.d) {
+        return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+      }
+    }
+    if (rawVal instanceof Date && !Number.isNaN(rawVal.getTime())) {
+      return `${rawVal.getFullYear()}-${String(rawVal.getMonth() + 1).padStart(2, "0")}-${String(rawVal.getDate()).padStart(2, "0")}`;
+    }
+    const str = String(rawVal).trim();
+    const m = str.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+    return "";
+  }
+
+  function matchSupporterByInsta(rawHandle) {
+    const clean = normalizeInsta(rawHandle);
+    if (!clean) return null;
+    const exact = state.adminSupporters.find((s) => normalizeInsta(s.instaId) === clean);
+    if (exact) return exact;
+    const stripped = clean.replace(/[._]/g, "");
+    const candidates = state.adminSupporters.filter((s) => normalizeInsta(s.instaId).replace(/[._]/g, "") === stripped);
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+
+  function renderUtmDashboard() {
+    if (!state.adminPassword || !el("utmKpiGrid")) return;
     const supporters = state.adminSupporters;
-    const missions = state.adminMissions;
+    const mFilterVal = el("utmMissionFilter")?.value || "all";
+    const selectedMNum = mFilterVal === "all" ? null : Number(mFilterVal);
+    const cat = el("utmCategoryFilter")?.value || "all";
+    const sort = el("utmSortSelect")?.value || "visits_desc";
+    const q = (el("utmSearchInput")?.value || "").trim().toLowerCase();
 
-    let totalSubmissions = 0;
-    let totalViews = 0;
-    let totalInspected = 0;
-    const missionViewTotals = Array(11).fill(0);
-
-    for (const m of missions) {
-      if (m.reelsUrl) totalSubmissions++;
-      if (m.isInspected) totalInspected++;
-      const v = Number(m.viewCount || 0);
-      totalViews += v;
-      if (m.missionNumber >= 1 && m.missionNumber <= 10) {
-        missionViewTotals[m.missionNumber] += v;
+    // Aggregate per-mission totals across all supporters
+    const mStats = Array.from({ length: 11 }, () => ({ visits: 0, uv: 0, joins: 0, buys: 0, qty: 0, rev: 0, views: 0 }));
+    for (const m of state.adminMissions) {
+      const n = Number(m.missionNumber);
+      if (n >= 1 && n <= 10) mStats[n].views += Number(m.viewCount || 0);
+    }
+    for (const u of state.adminUtmRows) {
+      const n = Number(u.missionNumber);
+      if (n >= 1 && n <= 10) {
+        mStats[n].visits += Number(u.visits || 0);
+        mStats[n].uv += Number(u.uv || 0);
+        mStats[n].joins += Number(u.joins || 0);
+        mStats[n].buys += Number(u.buys || 0);
+        mStats[n].qty += Number(u.qty || 0);
+        mStats[n].rev += Number(u.rev || 0);
       }
     }
 
-    let totalConversion = 0;
-    let convertedCount = 0;
+    const totalScope = selectedMNum ? mStats[selectedMNum] : mStats.slice(1).reduce((acc, cur) => ({
+      visits: acc.visits + cur.visits,
+      uv: acc.uv + cur.uv,
+      joins: acc.joins + cur.joins,
+      buys: acc.buys + cur.buys,
+      qty: acc.qty + cur.qty,
+      rev: acc.rev + cur.rev,
+      views: acc.views + cur.views
+    }), { visits: 0, uv: 0, joins: 0, buys: 0, qty: 0, rev: 0, views: 0 });
+
+    const overallCtr = formatCtr(totalScope.visits, totalScope.views);
+    const buyRate = totalScope.uv > 0 ? ((totalScope.buys / totalScope.uv) * 100).toFixed(1) : "0.0";
+
+    let manualConvTotal = 0;
+    let manualConvCnt = 0;
     for (const s of supporters) {
       const amt = Number(s.conversionAmount || 0);
       if (amt > 0) {
-        totalConversion += amt;
-        convertedCount++;
+        manualConvTotal += amt;
+        manualConvCnt++;
       }
     }
 
-    el("adminKpiGrid").innerHTML = `
-      <div class="kpi-card kpi-brown"><span>전체 서포터즈</span><strong>${supporters.length}명</strong></div>
-      <div class="kpi-card"><span>총 미션 제출 건수</span><strong>${formatNumber(totalSubmissions)}건</strong></div>
-      <div class="kpi-card kpi-accent"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
-      <div class="kpi-card"><span>검수 완료 건수</span><strong>${formatNumber(totalInspected)}건</strong></div>
+    const scopeLabel = selectedMNum ? ` (미션 ${selectedMNum})` : "";
+    el("utmKpiGrid").innerHTML = `
+      <div class="kpi-card kpi-brown"><span>총 방문 수${scopeLabel}</span><strong>${formatNumber(totalScope.visits)} <small>방문자 ${formatNumber(totalScope.uv)}명</small></strong></div>
+      <div class="kpi-card kpi-accent"><span>클릭률 (방문 ÷ 조회수)</span><strong style="color:var(--accent)">${overallCtr.text} <small>조회수 ${formatNumber(totalScope.views)} 기준</small></strong></div>
+      <div class="kpi-card"><span>총 결제수 (자사몰 UTM)</span><strong>${formatNumber(totalScope.buys)}건 <small>회원가입 ${formatNumber(totalScope.joins)}명</small></strong></div>
+      <div class="kpi-card kpi-success"><span>UTM 결제금액</span><strong style="color:var(--success-text)">${formatNumber(totalScope.rev)}원 <small>전환율 ${buyRate}%</small></strong></div>
       <div id="openConversionModalCard" class="kpi-card kpi-success kpi-clickable" role="button" tabindex="0" title="클릭하여 구매 전환 상세 보기">
-        <span>총 구매 전환</span>
-        <strong style="color:var(--success-text)">${formatNumber(totalConversion)}원 <small>${convertedCount}명</small></strong>
+        <span>수동 구매 전환</span>
+        <strong style="color:var(--success-text)">${formatNumber(manualConvTotal)}원 <small>${manualConvCnt}명</small></strong>
         <span class="kpi-click-hint">클릭하여 성함·미션별 상세 보기</span>
       </div>
     `;
@@ -854,20 +940,340 @@
       convCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openConv(); } });
     }
 
+    const dateTextEl = el("utmDateRangeText");
+    if (dateTextEl) {
+      dateTextEl.textContent = state.adminUtmFirst && state.adminUtmLast
+        ? `집계 기간: ${state.adminUtmFirst} ~ ${state.adminUtmLast} · 서포터즈 7기(sp7)만 자동 추출`
+        : "아직 업로드된 자사몰 UTM 데이터가 없습니다. 엑셀/CSV를 업로드해 주세요.";
+    }
+
+    const maxVisits = Math.max(1, ...mStats.slice(1).map((x) => x.visits));
+    const strip = el("utmMissionStrip");
+    if (strip) {
+      strip.innerHTML = Array.from({ length: 10 }, (_, idx) => {
+        const n = idx + 1;
+        const st = mStats[n];
+        const ctr = formatCtr(st.visits, st.views);
+        const pct = st.visits > 0 ? Math.max(5, Math.round((st.visits / maxVisits) * 100)) : 0;
+        const isPeak = st.visits > 0 && st.visits === maxVisits;
+        const isSel = selectedMNum === n;
+        return `
+          <button type="button" class="m-total-box clickable ${isSel ? "is-selected" : (isPeak ? "is-peak" : "")} ${st.visits === 0 ? "is-empty" : ""}" data-utm-mission="${n}">
+            <span>미션 ${n}</span>
+            <strong>${formatNumber(st.visits)}</strong>
+            <div class="m-spark-track"><div class="m-spark-fill" style="width:${pct}%"></div></div>
+            <div class="m-total-sub">클릭 ${ctr.text} · 결제 ${st.buys}건</div>
+          </button>
+        `;
+      }).join("");
+      strip.querySelectorAll("[data-utm-mission]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const val = btn.dataset.utmMission;
+          el("utmMissionFilter").value = el("utmMissionFilter").value === val ? "all" : val;
+          renderUtmDashboard();
+        });
+      });
+    }
+
+    const rows = supporters.map((s) => {
+      const mMap = getAdminMissionMap(s.id);
+      const uMap = getAdminUtmMap(s.id);
+      let views = 0, visits = 0, uv = 0, joins = 0, buys = 0, qty = 0, rev = 0;
+      if (selectedMNum) {
+        views = Number(mMap[selectedMNum]?.viewCount || 0);
+        const u = uMap[selectedMNum];
+        if (u) {
+          visits = Number(u.visits || 0);
+          uv = Number(u.uv || 0);
+          joins = Number(u.joins || 0);
+          buys = Number(u.buys || 0);
+          qty = Number(u.qty || 0);
+          rev = Number(u.rev || 0);
+        }
+      } else {
+        for (let i = 1; i <= 10; i++) {
+          views += Number(mMap[i]?.viewCount || 0);
+          const u = uMap[i];
+          if (u) {
+            visits += Number(u.visits || 0);
+            uv += Number(u.uv || 0);
+            joins += Number(u.joins || 0);
+            buys += Number(u.buys || 0);
+            qty += Number(u.qty || 0);
+            rev += Number(u.rev || 0);
+          }
+        }
+      }
+      const ctr = formatCtr(visits, views);
+      return { ...s, views, visits, uv, joins, buys, qty, rev, ctr };
+    }).filter((s) => {
+      if (cat !== "all" && s.category !== cat) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !s.instaId.toLowerCase().includes(q) && String(s.id) !== q) return false;
+      return true;
+    });
+
+    if (sort === "visits_desc") rows.sort((a, b) => b.visits - a.visits || b.rev - a.rev || b.views - a.views || a.id - b.id);
+    else if (sort === "ctr_desc") rows.sort((a, b) => b.ctr.val - a.ctr.val || b.visits - a.visits || a.id - b.id);
+    else if (sort === "rev_desc") rows.sort((a, b) => b.rev - a.rev || b.buys - a.buys || b.visits - a.visits || a.id - b.id);
+    else if (sort === "buys_desc") rows.sort((a, b) => b.buys - a.buys || b.rev - a.rev || b.visits - a.visits || a.id - b.id);
+    else if (sort === "views_desc") rows.sort((a, b) => b.views - a.views || b.visits - a.visits || a.id - b.id);
+    else rows.sort((a, b) => a.id - b.id);
+
+    const head = el("utmTableHead");
+    const body = el("utmTableBody");
+    const mTitle = selectedMNum ? ` (M${selectedMNum})` : "";
+    head.innerHTML = `
+      <tr>
+        <th class="num-col">번호</th>
+        <th>분류</th>
+        <th>이름</th>
+        <th>인스타 아이디</th>
+        <th class="num-right">인스타 조회수${mTitle}</th>
+        <th class="num-right">방문${mTitle}</th>
+        <th class="num-right">방문자</th>
+        <th class="center-col">클릭률</th>
+        <th class="num-right">결제수</th>
+        <th class="num-right">결제금액</th>
+        <th class="num-right">회원가입</th>
+      </tr>
+    `;
+    body.innerHTML = rows.map((s) => {
+      const convAmt = Number(s.conversionAmount || 0);
+      const convTag = convAmt > 0 ? `<span class="hl-tag conv" title="수동 구매 전환 ${formatNumber(convAmt)}원">수동 전환</span>` : "";
+      return `
+        <tr class="${convAmt > 0 ? "row-converted" : ""}">
+          <td class="num-col">${s.id}</td>
+          <td>${escapeHtml(s.category)}</td>
+          <td><strong>${escapeHtml(s.name)}</strong>${convTag}</td>
+          <td><a class="insta-link" href="https://www.instagram.com/${encodeURIComponent(s.instaId)}/" target="_blank" rel="noopener noreferrer">@${escapeHtml(s.instaId)}</a></td>
+          <td class="num-right ${s.views === 0 ? "utm-empty-cell" : ""}">${formatNumber(s.views)}</td>
+          <td class="num-right ${s.visits > 0 ? "visits-cell" : "utm-empty-cell"}">${formatNumber(s.visits)}</td>
+          <td class="num-right ${s.uv === 0 ? "utm-empty-cell" : ""}">${formatNumber(s.uv)}</td>
+          <td class="center-col">${s.ctr.val >= 0 ? `<span class="ctr-pill ${s.ctr.cls}">${s.ctr.text}</span>` : `<span class="utm-empty-cell">-</span>`}</td>
+          <td class="num-right ${s.buys > 0 ? "visits-cell" : "utm-empty-cell"}">${formatNumber(s.buys)}</td>
+          <td class="num-right ${s.rev > 0 ? "rev-cell" : "utm-empty-cell"}">${formatNumber(s.rev)}원</td>
+          <td class="num-right ${s.joins === 0 ? "utm-empty-cell" : ""}">${formatNumber(s.joins)}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function exportUtmCsv() {
+    const headers = [
+      "번호", "분류", "이름", "인스타 아이디",
+      "총 조회수", "총 방문", "총 방문자", "클릭률(%)", "총 결제수", "총 결제수량", "총 결제금액(원)", "총 회원가입", "수동 구매 전환(원)",
+      ...Array.from({ length: 10 }, (_, i) => `M${i + 1}_방문`),
+      ...Array.from({ length: 10 }, (_, i) => `M${i + 1}_결제수`),
+      ...Array.from({ length: 10 }, (_, i) => `M${i + 1}_결제금액`)
+    ];
+    const lines = [headers.join(",")];
+    for (const s of state.adminSupporters) {
+      const mMap = getAdminMissionMap(s.id);
+      const uMap = getAdminUtmMap(s.id);
+      let views = 0, visits = 0, uv = 0, buys = 0, qty = 0, rev = 0, joins = 0;
+      const mv = [], mb = [], mr = [];
+      for (let i = 1; i <= 10; i++) {
+        views += Number(mMap[i]?.viewCount || 0);
+        const u = uMap[i];
+        const v1 = Number(u?.visits || 0);
+        const b1 = Number(u?.buys || 0);
+        const r1 = Number(u?.rev || 0);
+        visits += v1;
+        uv += Number(u?.uv || 0);
+        buys += b1;
+        qty += Number(u?.qty || 0);
+        rev += r1;
+        joins += Number(u?.joins || 0);
+        mv.push(v1); mb.push(b1); mr.push(r1);
+      }
+      const ctr = views > 0 ? ((visits / views) * 100).toFixed(2) : "";
+      const row = [s.id, s.category, s.name, s.instaId, views, visits, uv, ctr, buys, qty, rev, joins, s.conversionAmount || 0, ...mv, ...mb, ...mr]
+        .map((cell) => `"${String(cell).replace(/"/g, '""')}"`);
+      lines.push(row.join(","));
+    }
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `프리솔라_서포터즈7기_UTM성과리포트_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleUtmFileUpload(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    if (!window.XLSX) {
+      showToast("엑셀 파서를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.", true);
+      return;
+    }
+
+    const statusEl = el("utmUploadStatus");
+    if (statusEl) statusEl.textContent = "파일 분석 중...";
+
+    let totalRowsRead = 0;
+    let sp7MatchedRows = 0;
+    const unmatchedHandles = new Set();
+    const missingDateCount = { n: 0 };
+    const aggMap = new Map();
+
+    const getVal = (row, keys) => {
+      for (const k of keys) {
+        if (row[k] !== undefined && row[k] !== "") return row[k];
+      }
+      const normKeys = Object.keys(row);
+      for (const k of keys) {
+        const target = k.replace(/\s+/g, "").toLowerCase();
+        const found = normKeys.find((rk) => rk.replace(/\s+/g, "").toLowerCase() === target);
+        if (found && row[found] !== undefined && row[found] !== "") return row[found];
+      }
+      return "";
+    };
+
+    try {
+      for (const file of files) {
+        const isCsv = /\.csv$/i.test(file.name);
+        let wb;
+        if (isCsv) {
+          const text = (await file.text()).replace(/^\uFEFF/, "");
+          wb = window.XLSX.read(text, { type: "string" });
+        } else {
+          const buf = await file.arrayBuffer();
+          wb = window.XLSX.read(buf, { type: "array" });
+        }
+        const sheetName = wb.SheetNames[0];
+        if (!sheetName) continue;
+        const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "", raw: true });
+        totalRowsRead += rows.length;
+
+        for (const r of rows) {
+          const campaign = String(getVal(r, ["utmCampaign", "utm_campaign", "캠페인"])).trim();
+          const cm = campaign.match(/^sp7-m(\d+)-(.+)$/i);
+          if (!cm) continue;
+
+          const mNum = Number(cm[1]);
+          if (mNum < 1 || mNum > 10) continue;
+
+          const handle = cm[2].trim();
+          const sup = matchSupporterByInsta(handle);
+          if (!sup) {
+            unmatchedHandles.add(`${campaign}`);
+            continue;
+          }
+
+          const statDate = parseStatDate(getVal(r, ["집계시간", "집계일", "날짜", "stat_date", "date"]));
+          if (!statDate) {
+            missingDateCount.n++;
+            continue;
+          }
+
+          const toInt = (val) => Math.max(0, Math.round(Number(String(val || 0).replace(/,/g, "")) || 0));
+          const key = `${statDate}|${sup.id}|${mNum}`;
+          const prev = aggMap.get(key) || {
+            statDate, supporterId: sup.id, missionNumber: mNum,
+            visits: 0, uv: 0, joins: 0, buys: 0, qty: 0, rev: 0
+          };
+          prev.visits += toInt(getVal(r, ["전체 방문 횟수", "방문 횟수", "방문수", "visits"]));
+          prev.uv += toInt(getVal(r, ["방문자 수", "방문자", "uv"]));
+          prev.joins += toInt(getVal(r, ["회원가입자 수", "회원가입", "joins"]));
+          prev.buys += toInt(getVal(r, ["구매자 수", "결제수", "구매수", "buys"]));
+          prev.qty += toInt(getVal(r, ["구매량", "수량", "qty"]));
+          prev.rev += toInt(getVal(r, ["총 구매금액", "결제금액", "구매금액", "rev"]));
+          aggMap.set(key, prev);
+          sp7MatchedRows++;
+        }
+      }
+
+      const payload = Array.from(aggMap.values());
+      if (payload.length === 0) {
+        const msg = `총 ${totalRowsRead}행 중 저장할 sp7 데이터가 없습니다.`;
+        if (statusEl) statusEl.textContent = msg;
+        showToast(msg, true);
+        return;
+      }
+
+      const res = await importAdminUtmRows(payload);
+      renderUtmDashboard();
+      renderAdminDashboard();
+
+      const extra = [];
+      if (unmatchedHandles.size > 0) extra.push(`미매칭 ${unmatchedHandles.size}건`);
+      if (missingDateCount.n > 0) extra.push(`날짜없음 ${missingDateCount.n}건`);
+      const summary = `총 ${totalRowsRead}행 중 sp7 ${sp7MatchedRows}건 추출 · ${res?.upserted ?? payload.length}건 저장${extra.length ? ` (${extra.join(", ")})` : ""}`;
+      if (statusEl) statusEl.textContent = summary;
+      showToast(summary);
+      if (unmatchedHandles.size > 0) {
+        console.warn("UTM unmatched sp7 campaigns:", Array.from(unmatchedHandles));
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `업로드 실패: ${err.message}`;
+      showToast(err.message || "UTM 파일 업로드 중 오류가 발생했습니다.", true);
+    }
+  }
+
+  function renderAdminDashboard() {
+    if (!state.adminPassword) return;
+    renderUtmDashboard();
+    renderDropoutManagement();
+    const supporters = state.adminSupporters;
+    const missions = state.adminMissions;
+
+    let totalSubmissions = 0;
+    let totalViews = 0;
+    let totalInspected = 0;
+    const measuredViews = [];
+    const missionViewTotals = Array(11).fill(0);
+
+    for (const m of missions) {
+      if (m.reelsUrl) totalSubmissions++;
+      if (m.isInspected) totalInspected++;
+      const v = Number(m.viewCount || 0);
+      totalViews += v;
+      if (v > 0) measuredViews.push(v);
+      if (m.missionNumber >= 1 && m.missionNumber <= 10) {
+        missionViewTotals[m.missionNumber] += v;
+      }
+    }
+
+    measuredViews.sort((a, b) => a - b);
+    const avgViews = measuredViews.length > 0 ? Math.round(totalViews / measuredViews.length) : 0;
+    const medianViews = measuredViews.length > 0
+      ? (measuredViews.length % 2 === 1
+          ? measuredViews[Math.floor(measuredViews.length / 2)]
+          : Math.round((measuredViews[measuredViews.length / 2 - 1] + measuredViews[measuredViews.length / 2]) / 2))
+      : 0;
+
+    el("adminKpiGrid").innerHTML = `
+      <div class="kpi-card kpi-brown"><span>전체 서포터즈</span><strong>${supporters.length}명</strong></div>
+      <div class="kpi-card"><span>총 미션 제출 건수</span><strong>${formatNumber(totalSubmissions)}건</strong></div>
+      <div class="kpi-card kpi-accent"><span>전체 누적 조회수</span><strong style="color:var(--accent)">${formatNumber(totalViews)}</strong></div>
+      <div class="kpi-card"><span>평균 / 중앙값 조회수</span><strong>${formatNumber(avgViews)} <small>중앙값 ${formatNumber(medianViews)}</small></strong></div>
+      <div class="kpi-card"><span>검수 완료 건수</span><strong>${formatNumber(totalInspected)}건</strong></div>
+    `;
+
+    const selectedMFilter = el("adminMissionFilter")?.value || "all";
     const maxMissionViews = Math.max(1, ...missionViewTotals.slice(1));
     el("missionTotalsStrip").innerHTML = Array.from({ length: 10 }, (_, idx) => {
       const n = idx + 1;
       const v = missionViewTotals[n];
       const pct = v > 0 ? Math.max(5, Math.round((v / maxMissionViews) * 100)) : 0;
       const isPeak = v > 0 && v === maxMissionViews;
+      const isSel = selectedMFilter === String(n);
       return `
-        <div class="m-total-box ${isPeak ? "is-peak" : ""} ${v === 0 ? "is-empty" : ""}">
+        <button type="button" class="m-total-box clickable ${isSel ? "is-selected" : (isPeak ? "is-peak" : "")} ${v === 0 ? "is-empty" : ""}" data-view-mission="${n}">
           <span>미션 ${n}</span>
           <strong>${formatNumber(v)}</strong>
           <div class="m-spark-track"><div class="m-spark-fill" style="width:${pct}%"></div></div>
-        </div>
+        </button>
       `;
     }).join("");
+    el("missionTotalsStrip").querySelectorAll("[data-view-mission]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.viewMission;
+        el("adminMissionFilter").value = el("adminMissionFilter").value === val ? "all" : val;
+        renderAdminDashboard();
+      });
+    });
 
     const mode = el("adminViewMode").value;
     const mFilterVal = el("adminMissionFilter")?.value || "all";
@@ -1306,6 +1712,12 @@
       state.adminPassword = "";
       state.adminSupporters = [];
       state.adminMissions = [];
+      state.adminConversions = [];
+      state.adminUtmRows = [];
+      state.adminUtmFirst = null;
+      state.adminUtmLast = null;
+      const supSel = el("convAddSupporter");
+      if (supSel) supSel.innerHTML = "";
       el("tab-admin").classList.add("hidden");
       el("adminLogoutBtn").classList.add("hidden");
       el("adminAuthGate").classList.remove("hidden");
@@ -1317,14 +1729,17 @@
     ["adminViewMode", "adminMissionFilter", "adminCategoryFilter", "adminSortSelect"].forEach((id) =>
       el(id)?.addEventListener("change", renderAdminDashboard)
     );
+    ["utmCategoryFilter", "utmMissionFilter", "utmSortSelect"].forEach((id) =>
+      el(id)?.addEventListener("change", renderUtmDashboard)
+    );
+    el("utmSearchInput")?.addEventListener("input", renderUtmDashboard);
+    el("exportUtmCsvBtn")?.addEventListener("click", exportUtmCsv);
+    el("utmFileInput")?.addEventListener("change", async (e) => {
+      await handleUtmFileUpload(e.target.files);
+      e.target.value = "";
+    });
     document.querySelectorAll(".admin-subtab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.adminSub;
-        document.querySelectorAll(".admin-subtab-btn").forEach((b) => b.classList.toggle("active", b.dataset.adminSub === target));
-        el("admin-sub-performance").classList.toggle("hidden", target !== "performance");
-        el("admin-sub-dropouts").classList.toggle("hidden", target !== "dropouts");
-        el("admin-sub-public-board").classList.toggle("hidden", target !== "public-board");
-      });
+      btn.addEventListener("click", () => switchAdminSubtab(btn.dataset.adminSub));
     });
     ["boardCategoryFilter", "boardMissionFilter", "boardStatusFilter"].forEach((id) => el(id)?.addEventListener("change", renderPublicBoard));
     el("boardSearchInput")?.addEventListener("input", renderPublicBoard);
