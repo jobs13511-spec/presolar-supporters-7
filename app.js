@@ -519,7 +519,7 @@
     const sFilter = el("boardStatusFilter")?.value || "all";
     const q = el("boardSearchInput").value.trim().toLowerCase();
 
-    const rows = state.supporters.filter((s) => {
+    const baseRows = state.supporters.filter((s) => {
       if (cat !== "all" && s.category !== cat) return false;
       if (q && !s.name.toLowerCase().includes(q) && !s.instaId.toLowerCase().includes(q) && String(s.id) !== q) return false;
       return true;
@@ -530,7 +530,22 @@
         if (map[i]?.reelsUrl) doneCnt++;
       }
       return { ...s, map, doneCnt };
-    }).filter((s) => {
+    });
+
+    const statsEl = el("boardMissionStats");
+    if (statsEl) {
+      let doneN = 0;
+      if (mFilter === "all") {
+        doneN = baseRows.filter((s) => s.doneCnt > 0).length;
+      } else {
+        const mNum = Number(mFilter);
+        doneN = baseRows.filter((s) => Boolean(s.map[mNum]?.reelsUrl)).length;
+      }
+      const missN = baseRows.length - doneN;
+      statsEl.innerHTML = `<span class="stat-done">완료자: ${doneN}명</span><span>·</span><span class="stat-miss">미완료자: ${missN}명</span>`;
+    }
+
+    const rows = baseRows.filter((s) => {
       if (sFilter === "all") return true;
       if (mFilter === "all") {
         return sFilter === "completed" ? s.doneCnt > 0 : s.doneCnt === 0;
@@ -855,7 +870,8 @@
     }).join("");
 
     const mode = el("adminViewMode").value;
-    el("adminMissionSelect").classList.toggle("hidden", mode !== "inspect");
+    const mFilterVal = el("adminMissionFilter")?.value || "all";
+    const selectedMNum = mFilterVal === "all" ? null : Number(mFilterVal);
 
     const cat = el("adminCategoryFilter").value;
     const sort = el("adminSortSelect").value;
@@ -908,7 +924,11 @@
     });
 
     if (sort === "views_desc") {
-      filtered.sort((a, b) => b.totalViews - a.totalViews || a.id - b.id);
+      if (selectedMNum) {
+        filtered.sort((a, b) => Number(b.map[selectedMNum]?.viewCount || 0) - Number(a.map[selectedMNum]?.viewCount || 0) || a.id - b.id);
+      } else {
+        filtered.sort((a, b) => b.totalViews - a.totalViews || a.id - b.id);
+      }
     } else if (sort === "completed_desc") {
       filtered.sort((a, b) => b.completedCount - a.completedCount || a.id - b.id);
     } else if (sort === "conversion_desc") {
@@ -920,7 +940,43 @@
     const head = el("adminTableHead");
     const body = el("adminTableBody");
 
-    if (mode === "summary") {
+    if (mode === "summary" && selectedMNum) {
+      const mNum = selectedMNum;
+      head.innerHTML = `
+        <tr>
+          <th class="num-col">번호</th>
+          <th>분류</th>
+          <th>이름</th>
+          <th>인스타 아이디</th>
+          <th class="center-col">팔로워</th>
+          <th class="center-col">미션 ${mNum} 제출</th>
+          <th class="center-col">미션 ${mNum} 조회수</th>
+          <th class="center-col">좋아요</th>
+          <th class="center-col">댓글</th>
+          <th>비고</th>
+        </tr>
+      `;
+      body.innerHTML = filtered.map((s) => {
+        const m = s.map[mNum] || { reelsUrl: "", isInspected: false, isLate: false, viewCount: 0, likeCount: 0, commentCount: 0 };
+        const hasUrl = Boolean(m.reelsUrl);
+        const late = isMissionLate(mNum, m);
+        const hl = getViewHighlightInfo(mNum, m.viewCount || 0, s.m1Views);
+        return `
+          <tr class="${late ? "row-late-gray" : ""}">
+            <td class="num-col">${s.id}</td>
+            <td>${escapeHtml(s.category)}</td>
+            <td><strong>${escapeHtml(s.name)}</strong>${late ? `<span class="hl-tag late">지각/미제출</span>` : ""}</td>
+            <td><a class="insta-link" href="https://www.instagram.com/${encodeURIComponent(s.instaId)}/" target="_blank" rel="noopener noreferrer">@${escapeHtml(s.instaId)}</a></td>
+            <td class="center-col">${formatNumber(s.followers || 0)}</td>
+            <td class="center-col">${hasUrl ? `<a class="ox-badge done" href="${escapeHtml(m.reelsUrl)}" target="_blank" rel="noopener noreferrer" title="릴스 열기">O</a>` : `<span class="ox-badge empty">-</span>`}</td>
+            <td class="center-col"><input class="view-input admin-view-input ${hl.cls}" type="number" min="0" data-sid="${s.id}" data-m="${mNum}" value="${m.viewCount || 0}" /></td>
+            <td class="center-col"><input class="view-input admin-like-input" type="number" min="0" data-sid="${s.id}" data-m="${mNum}" value="${m.likeCount || 0}" /></td>
+            <td class="center-col"><input class="view-input admin-comment-input" type="number" min="0" data-sid="${s.id}" data-m="${mNum}" value="${m.commentCount || 0}" /></td>
+            <td><input class="note-input admin-note-input" type="text" data-sid="${s.id}" value="${escapeHtml(s.adminNote)}" placeholder="비고" /></td>
+          </tr>
+        `;
+      }).join("");
+    } else if (mode === "summary") {
       head.innerHTML = `
         <tr>
           <th class="num-col">번호</th>
@@ -960,7 +1016,7 @@
           </tr>
         `;
       }).join("");
-    } else if (mode === "matrix") {
+    } else if (mode === "matrix" && !selectedMNum) {
       head.innerHTML = `
         <tr>
           <th class="num-col">번호</th>
@@ -1001,7 +1057,7 @@
         `;
       }).join("");
     } else {
-      const mNum = Number(el("adminMissionSelect").value);
+      const mNum = selectedMNum || 1;
       head.innerHTML = `
         <tr>
           <th class="num-col">번호</th>
@@ -1258,8 +1314,8 @@
       showToast("담당자 로그아웃되었습니다.");
     });
 
-    ["adminViewMode", "adminMissionSelect", "adminCategoryFilter", "adminSortSelect"].forEach((id) =>
-      el(id).addEventListener("change", renderAdminDashboard)
+    ["adminViewMode", "adminMissionFilter", "adminCategoryFilter", "adminSortSelect"].forEach((id) =>
+      el(id)?.addEventListener("change", renderAdminDashboard)
     );
     document.querySelectorAll(".admin-subtab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
