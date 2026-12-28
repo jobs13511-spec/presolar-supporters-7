@@ -6,7 +6,7 @@
   <title>프리솔라 서포터즈 7기 | 담당자 대시보드</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="styles.css?v=20261228b" />
+  <link rel="stylesheet" href="styles.css?v=20261228c" />
 </head>
 <body>
   <header class="topbar">
@@ -46,12 +46,86 @@
       </div>
 
       <div class="admin-subtabs">
-        <button class="admin-subtab-btn active" data-admin-sub="performance" type="button">성과 &amp; 조회수 관리</button>
+        <button class="admin-subtab-btn active" data-admin-sub="utm" type="button">성과 관리</button>
+        <button class="admin-subtab-btn" data-admin-sub="performance" type="button">조회수 관리</button>
         <button class="admin-subtab-btn" data-admin-sub="dropouts" type="button">이탈자 관리</button>
         <button class="admin-subtab-btn" data-admin-sub="public-board" type="button">전체 진행 현황</button>
       </div>
 
-      <div id="admin-sub-performance">
+      <!-- 1. 성과 관리 (자사몰 UTM 유입·클릭률·결제) -->
+      <div id="admin-sub-utm">
+        <div class="kpi-grid" id="utmKpiGrid"></div>
+
+        <div class="card mission-totals-card">
+          <div class="card-header-row">
+            <div>
+              <h3>미션별 자사몰 유입 · 클릭률 · 결제 (미션 1 ~ 10)</h3>
+              <p id="utmDateRangeText" class="card-header-sub">자사몰 UTM 집계 기간 불러오는 중...</p>
+            </div>
+            <div class="admin-actions">
+              <label class="btn btn-outline btn-sm file-upload-btn" for="utmFileInput">
+                자사몰 UTM 엑셀/CSV 업로드
+                <input id="utmFileInput" type="file" accept=".xlsx,.xls,.csv" multiple hidden />
+              </label>
+              <button id="exportUtmCsvBtn" class="btn btn-primary btn-sm" type="button">성과 CSV 다운로드</button>
+            </div>
+          </div>
+          <div id="utmMissionStrip" class="mission-totals-strip"></div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <select id="utmCategoryFilter">
+                <option value="all">전체 분류</option>
+                <option value="임신 준비 세트">임신 준비 세트</option>
+                <option value="임산부 / 수유부 세트">임산부 / 수유부 세트</option>
+              </select>
+              <select id="utmMissionFilter">
+                <option value="all">전체 미션 (1~10)</option>
+                <option value="1">미션 1</option>
+                <option value="2">미션 2</option>
+                <option value="3">미션 3</option>
+                <option value="4">미션 4</option>
+                <option value="5">미션 5</option>
+                <option value="6">미션 6</option>
+                <option value="7">미션 7</option>
+                <option value="8">미션 8</option>
+                <option value="9">미션 9</option>
+                <option value="10">미션 10</option>
+              </select>
+              <select id="utmSortSelect">
+                <option value="visits_desc">방문 높은순</option>
+                <option value="ctr_desc">클릭률 높은순</option>
+                <option value="rev_desc">결제금액 높은순</option>
+                <option value="buys_desc">결제수 높은순</option>
+                <option value="views_desc">조회수 높은순</option>
+                <option value="id">번호순 (1~81)</option>
+              </select>
+            </div>
+            <div class="toolbar-right">
+              <input id="utmSearchInput" type="search" placeholder="이름 / 인스타 아이디 검색" />
+            </div>
+          </div>
+
+          <div class="highlight-legend">
+            <strong>집계 기준:</strong>
+            <span>클릭률 = 자사몰 방문 수 ÷ 인스타 조회수 × 100 (조회수 미측정 시 '-')</span>
+            <span class="legend-chip conv-chip">sp7-m회차-인스타ID만 자동 추출</span>
+            <span id="utmUploadStatus" class="muted" style="margin-left:auto;"></span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table admin-table" id="utmTable">
+              <thead id="utmTableHead"></thead>
+              <tbody id="utmTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 조회수 관리 (인스타 노출·반응) -->
+      <div id="admin-sub-performance" class="hidden">
         <div class="kpi-grid" id="adminKpiGrid"></div>
 
         <div class="card mission-totals-card">
@@ -299,7 +373,8 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=20261228b"></script>
-  <script src="app.js?v=20261228b"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="config.js?v=20261228c"></script>
+  <script src="app.js?v=20261228c"></script>
 </body>
 </html>
