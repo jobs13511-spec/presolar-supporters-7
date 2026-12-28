@@ -1198,6 +1198,10 @@
       const mNum = state.selectedMissionNumber;
       const urlVal = el("missionUrlInput").value;
       const profVal = document.querySelector('input[name="profileLinkStatus"]:checked')?.value === "done";
+      if (!profVal) {
+        el("profileLinkAlertModal")?.classList.remove("hidden");
+        return;
+      }
       const btn = el("submitMissionFormBtn");
       btn.disabled = true;
       try {
@@ -1212,6 +1216,9 @@
         btn.disabled = false;
       }
     });
+
+    el("closeProfileLinkAlertBtn")?.addEventListener("click", () => el("profileLinkAlertModal").classList.add("hidden"));
+    el("profileLinkAlertBackdrop")?.addEventListener("click", () => el("profileLinkAlertModal").classList.add("hidden"));
 
     ["boardCategoryFilter", "boardMissionFilter", "boardStatusFilter"].forEach((id) => el(id)?.addEventListener("change", renderPublicBoard));
     el("boardSearchInput").addEventListener("input", renderPublicBoard);
