@@ -1516,6 +1516,60 @@ th.sortable-th:hover {
   }
 }
 
+.file-upload-btn {
+  cursor: pointer;
+}
+
+.m-total-box.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(224, 109, 27, 0.35);
+}
+
+.m-total-box.is-selected strong {
+  color: #B45109;
+}
+
+.ctr-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: #F3EFE6;
+  color: var(--text-secondary);
+}
+
+.ctr-pill.high {
+  background: var(--accent-soft);
+  color: #B45109;
+}
+
+.ctr-pill.mid {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.num-right {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.visits-cell {
+  font-weight: 800;
+  color: var(--brand-brown-dark);
+}
+
+.rev-cell {
+  font-weight: 800;
+  color: var(--success-text);
+}
+
+.utm-empty-cell {
+  color: #ACA291;
+}
+
 @media (max-width: 560px) {
   .topbar {
     position: static;
@@ -1559,7 +1613,7 @@ th.sortable-th:hover {
   }
   .admin-subtabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     width: 100%;
   }
   .tab-btn, .admin-subtab-btn {
