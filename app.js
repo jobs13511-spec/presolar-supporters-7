@@ -908,10 +908,23 @@
     const overallCtr = formatCtr(totalScope.visits, totalScope.views);
     const buyRate = totalScope.uv > 0 ? ((totalScope.buys / totalScope.uv) * 100).toFixed(1) : "0.0";
 
+    const getScopedConv = (supporterId, fallbackTotal = 0) => {
+      const convRows = (state.adminConversions || []).filter((c) => Number(c.supporterId) === Number(supporterId));
+      if (selectedMNum) {
+        return convRows
+          .filter((c) => Number(c.missionNumber) === selectedMNum)
+          .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+      }
+      if (convRows.length > 0) {
+        return convRows.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+      }
+      return Number(fallbackTotal || 0);
+    };
+
     let manualConvTotal = 0;
     let manualConvCnt = 0;
     for (const s of supporters) {
-      const amt = Number(s.conversionAmount || 0);
+      const amt = getScopedConv(s.id, s.conversionAmount);
       if (amt > 0) {
         manualConvTotal += amt;
         manualConvCnt++;
@@ -925,7 +938,7 @@
       <div class="kpi-card"><span>총 결제수 (자사몰 UTM)</span><strong>${formatNumber(totalScope.buys)}건 <small>회원가입 ${formatNumber(totalScope.joins)}명</small></strong></div>
       <div class="kpi-card kpi-success"><span>UTM 결제금액</span><strong style="color:var(--success-text)">${formatNumber(totalScope.rev)}원 <small>전환율 ${buyRate}%</small></strong></div>
       <div id="openConversionModalCard" class="kpi-card kpi-success kpi-clickable" role="button" tabindex="0" title="클릭하여 구매 전환 상세 보기">
-        <span>수동 구매 전환</span>
+        <span>수동 구매 전환${scopeLabel}</span>
         <strong style="color:var(--success-text)">${formatNumber(manualConvTotal)}원 <small>${manualConvCnt}명</small></strong>
         <span class="kpi-click-hint">클릭하여 성함·미션별 상세 보기</span>
       </div>
@@ -1038,8 +1051,11 @@
       </tr>
     `;
     body.innerHTML = rows.map((s) => {
-      const convAmt = Number(s.conversionAmount || 0);
-      const convTag = convAmt > 0 ? `<span class="hl-tag conv" title="수동 구매 전환 ${formatNumber(convAmt)}원">수동 전환</span>` : "";
+      const convAmt = getScopedConv(s.id, s.conversionAmount);
+      const convTitle = selectedMNum
+        ? `미션 ${selectedMNum} 수동 구매 전환 ${formatNumber(convAmt)}원`
+        : `수동 구매 전환 ${formatNumber(convAmt)}원`;
+      const convTag = convAmt > 0 ? `<span class="hl-tag conv" title="${convTitle}">수동 전환</span>` : "";
       return `
         <tr class="${convAmt > 0 ? "row-converted" : ""}">
           <td class="num-col">${s.id}</td>
